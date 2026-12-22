@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Collection
 
-from ..models import LinkRequest, Member, MemberRole, Project, Team, TeamMembership, TeamProjectLink
+from ..models import LinkRequest, Member, Project, ProjectMembership, Team, TeamMembership, TeamProjectLink
 
 
 class OrganizationRecords(ABC):
@@ -25,8 +25,12 @@ class OrganizationRecords(ABC):
         """List every member, by name."""
 
     @abstractmethod
-    def count_members_with_role(self, role: MemberRole) -> int:
-        """Count the members of a standing."""
+    def count_members_with_roles(self, roles: Collection[str]) -> int:
+        """Count the members playing any of several organization roles."""
+
+    @abstractmethod
+    def list_organization_roles_in_use(self) -> set[str]:
+        """List the names of the organization roles some member plays."""
 
     @abstractmethod
     def save_member(self, member: Member) -> None:
@@ -34,7 +38,7 @@ class OrganizationRecords(ABC):
 
     @abstractmethod
     def delete_member(self, account_id: str) -> None:
-        """Remove a member, with their places in teams and as managers of projects."""
+        """Remove a member, with their places in teams and projects."""
 
     @abstractmethod
     def find_team(self, team_id: str) -> Team | None:
@@ -94,23 +98,31 @@ class OrganizationRecords(ABC):
 
     @abstractmethod
     def delete_project(self, project_id: str) -> None:
-        """Remove a project, with its managers, links and requests."""
+        """Remove a project, with its memberships, links and requests."""
 
     @abstractmethod
-    def list_project_managers(self, project_id: str) -> list[str]:
-        """List the accounts named as managers of a project."""
+    def find_project_membership(self, project_id: str, account_id: str) -> ProjectMembership | None:
+        """Find the place of a member in a project."""
 
     @abstractmethod
-    def list_projects_managed_by(self, account_id: str) -> list[str]:
-        """List the projects an account is named as a manager of."""
+    def list_project_memberships(self, project_id: str) -> list[ProjectMembership]:
+        """List the places of the members of a project."""
 
     @abstractmethod
-    def add_project_manager(self, project_id: str, account_id: str) -> None:
-        """Name an account as a manager of a project; naming it twice changes nothing."""
+    def list_project_memberships_of_member(self, account_id: str) -> list[ProjectMembership]:
+        """List the places of a member in every project."""
 
     @abstractmethod
-    def delete_project_manager(self, project_id: str, account_id: str) -> None:
-        """Stop naming an account as a manager of a project."""
+    def save_project_membership(self, membership: ProjectMembership) -> None:
+        """Add a member to a project, or replace their role."""
+
+    @abstractmethod
+    def delete_project_membership(self, project_id: str, account_id: str) -> None:
+        """Remove a member from a project."""
+
+    @abstractmethod
+    def list_project_roles_in_use(self) -> set[str]:
+        """List the names of the project roles some member plays."""
 
     @abstractmethod
     def list_team_roles_in_use(self) -> set[str]:

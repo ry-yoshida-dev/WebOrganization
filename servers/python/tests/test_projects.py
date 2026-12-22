@@ -7,6 +7,7 @@ from conftest import (
     EDITOR,
     LEADER,
     MANAGE,
+    MANAGER,
     NOTHING,
     PROJECT_EDIT,
     PROJECT_VIEW,
@@ -28,7 +29,7 @@ def test_the_creator_manages_the_project(organization: WebOrganization) -> None:
     summary = organization.projects.create("alice", "Site")
     assert summary.capabilities == CAN_MANAGE
     detail = organization.projects.get("alice", summary.project.project_id)
-    assert [manager.account_id for manager in detail.managers] == ["alice"]
+    assert [(m.account_id, m.role) for m in detail.memberships] == [("alice", MANAGER)]
 
 
 def test_a_project_created_under_a_team_is_managed_by_its_leaders(organization: WebOrganization) -> None:
@@ -37,7 +38,7 @@ def test_a_project_created_under_a_team_is_managed_by_its_leaders(organization: 
     with refused(OrganizationErrorCode.FORBIDDEN):
         organization.projects.create("bob", "Site", owner_team_id=team_id)
     project_id = organization.projects.create("alice", "Site", owner_team_id=team_id).project.project_id
-    assert organization.projects.get("alice", project_id).managers == []
+    assert organization.projects.get("alice", project_id).memberships == []
     assert organization.projects.capabilities_of("alice", project_id) == CAN_MANAGE
     assert organization.projects.capabilities_of("bob", project_id) == CAN_EDIT
     organization.teams.set_member("alice", team_id, "carol", LEADER)
@@ -118,11 +119,13 @@ def test_missing_capabilities_are_forbidden(organization: WebOrganization) -> No
 def test_a_project_always_has_a_manager(organization: WebOrganization) -> None:
     project_id = organization.projects.create("alice", "Site").project.project_id
     with refused(OrganizationErrorCode.LAST_PROJECT_MANAGER):
-        organization.projects.remove_manager("alice", project_id, "alice")
+        organization.projects.remove_member("alice", project_id, "alice")
+    with refused(OrganizationErrorCode.LAST_PROJECT_MANAGER):
+        organization.projects.set_member("alice", project_id, "alice", EDITOR)
     with refused(OrganizationErrorCode.MEMBER_NOT_FOUND):
-        organization.projects.remove_manager("alice", project_id, "bob")
-    organization.projects.add_manager("alice", project_id, "bob")
-    organization.projects.remove_manager("alice", project_id, "alice")
+        organization.projects.remove_member("alice", project_id, "bob")
+    organization.projects.set_member("alice", project_id, "bob", MANAGER)
+    organization.projects.remove_member("alice", project_id, "alice")
     assert organization.projects.capabilities_of("alice", project_id) == NOTHING
 
 

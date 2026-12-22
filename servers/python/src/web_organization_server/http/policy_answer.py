@@ -4,7 +4,7 @@ from typing import Self
 
 from pydantic import BaseModel
 
-from ..models import LinkSide, MemberRole
+from ..models import LinkSide
 from ..organization_policy import OrganizationPolicy
 from .access_model_answer import AccessModelAnswer
 
@@ -19,8 +19,6 @@ class PolicyAnswer(BaseModel):
     max_projects_per_team: int | None
     max_managing_teams_per_project: int | None
     is_owner_team_required: bool
-    team_creator_role: MemberRole
-    project_creator_role: MemberRole
     is_joining_open: bool
     is_project_list_open: bool
 
@@ -35,8 +33,6 @@ class PolicyAnswer(BaseModel):
             max_projects_per_team=policy.max_projects_per_team,
             max_managing_teams_per_project=policy.max_managing_teams_per_project,
             is_owner_team_required=policy.is_owner_team_required,
-            team_creator_role=policy.team_creator_role,
-            project_creator_role=policy.project_creator_role,
             is_joining_open=policy.is_joining_open,
             is_project_list_open=policy.is_project_list_open,
         )

@@ -7,8 +7,9 @@ from typing import Self
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from .access_model import AccessModel
 from .http import OrganizationRoutes
-from .models import ProjectAccess
+from .models import Member, ProjectAccess
 from .organization_error import OrganizationError
 from .organization_policy import OrganizationPolicy
 from .services import (
@@ -29,8 +30,8 @@ class WebOrganization:
     Signing in is left to the application: the organization only knows accounts by the identifiers ``account_id_of``
     finds, so any sign-in system can be used.
 
-    The store is checked against the policy's access model on creation, so that a team role or link access removed
-    from it is noticed instead of silently giving nothing.
+    The store is checked against the policy's access model on creation, so that a role or link access removed from
+    it is noticed instead of silently giving nothing.
 
     Parameters
     ----------
@@ -49,7 +50,7 @@ class WebOrganization:
     Raises
     ------
     ValueError
-        If the store holds a team role or link access the access model does not define.
+        If the store holds a role or link access the access model does not define.
     """
 
     def __init__(
@@ -65,13 +66,14 @@ class WebOrganization:
         rules: OrganizationRules = OrganizationRules(policy)
         names: NameRule = NameRule(max_name_length)
         self._account_id_of: Callable[[Request], str] = account_id_of
-        self._project_capabilities: frozenset[str] = policy.access_model.project_capabilities
+        self._project_capabilities: frozenset[str] = policy.access_model.all_project_capabilities
+        self._organization_capabilities: frozenset[str] = policy.access_model.all_organization_capabilities
         self.members: MemberService = MemberService(store, policy, access, rules, names)
         """Members of the organization, for the application's own code."""
         self.teams: TeamService = TeamService(store, policy, access, rules, names)
         """Teams and their members, for the application's own code."""
         self.projects: ProjectService = ProjectService(store, policy, access, rules, names)
-        """Projects and their managers, for the application's own code."""
+        """Projects and their members, for the application's own code."""
         self.links: LinkService = LinkService(store, policy, access, rules)
         """Links between teams and projects, for the application's own code."""
         self._routes: OrganizationRoutes = OrganizationRoutes(
@@ -129,7 +131,8 @@ class WebOrganization:
         Parameters
         ----------
         needed : str
-            Capability needed, declared in the access model or ``OrganizationCapability.MANAGE_PROJECT``.
+            Capability needed: one the access model declares for projects, or a project capability of
+            ``OrganizationCapability``.
 
         Returns
         -------
@@ -149,22 +152,48 @@ class WebOrganization:
 
         return require
 
+    def require_organization_capability(self, needed: str) -> Callable[[Request], Member]:
+        """Make a dependency refusing members without a capability in the whole organization, for the application.
+
+        Members without it get 403, and accounts that have not joined get ``not_a_member``.
+
+        Parameters
+        ----------
+        needed : str
+            Capability needed: one the access model declares for the organization, or an organization capability of
+            ``OrganizationCapability``.
+
+        Returns
+        -------
+        Callable[[Request], Member]
+            Dependency for ``Depends``, giving the member.
+
+        Raises
+        ------
+        ValueError
+            If the capability cannot be held in the organization, such as one the access model does not declare.
+        """
+        if needed not in self._organization_capabilities:
+            raise ValueError(f"{needed!r} is not a capability that can be held in the organization")
+
+        def require(request: Request) -> Member:
+            return self.members.require_capability(self._account_id_of(request), needed)
+
+        return require
+
     @staticmethod
     def _check_store(store: OrganizationStore, policy: OrganizationPolicy) -> None:
+        model: AccessModel = policy.access_model
         with store.transaction() as records:
-            unknown_roles: set[str] = {
-                role for role in records.list_team_roles_in_use() if not policy.access_model.is_team_role(role)
+            unknown: dict[str, set[str]] = {
+                "organization roles": records.list_organization_roles_in_use() - model.organization_roles.keys(),
+                "team roles": records.list_team_roles_in_use() - model.team_roles.keys(),
+                "link accesses": records.list_link_accesses_in_use() - model.link_accesses.keys(),
+                "project roles": records.list_project_roles_in_use() - model.project_roles.keys(),
             }
-            unknown_accesses: set[str] = {
-                access
-                for access in records.list_link_accesses_in_use()
-                if not policy.access_model.is_link_access(access)
-            }
-        if unknown_roles or unknown_accesses:
-            raise ValueError(
-                "the store holds names the access model does not define: "
-                + f"team roles {sorted(unknown_roles)}, link accesses {sorted(unknown_accesses)}"
-            )
+        found: list[str] = [f"{kind} {sorted(names)}" for kind, names in unknown.items() if names]
+        if found:
+            raise ValueError("the store holds names the access model does not define: " + ", ".join(found))
 
     @staticmethod
     def _answer_refusal(_: Request, error: Exception) -> JSONResponse:

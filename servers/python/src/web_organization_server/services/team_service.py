@@ -2,10 +2,11 @@
 
 from uuid import uuid4
 
+from ..access_model import AccessModel
 from ..models import (
     LinkRequest,
     Member,
-    MemberRole,
+    OrganizationCapability,
     Team,
     TeamDetail,
     TeamMembership,
@@ -22,7 +23,10 @@ from .organization_rules import OrganizationRules
 
 
 class TeamService:
-    """Teams and their members. Every team has at least one leader, a member whose role gives ``MANAGE_TEAM``.
+    """Teams and their members. Every team has at least one leader, a member playing a leading team role.
+
+    Nobody gives a team role holding more than their own place in the team gives, nor changes the place of a member
+    holding more.
 
     Parameters
     ----------
@@ -53,7 +57,7 @@ class TeamService:
         self._names: NameRule = names
 
     def create(self, actor_id: str, name: str) -> TeamSummary:
-        """Create a team, led by the member creating it in the access model's ``creator_role``.
+        """Create a team, as a member holding ``CREATE_TEAMS``, led by them in the access model's ``team_creator_role``.
 
         Parameters
         ----------
@@ -70,15 +74,13 @@ class TeamService:
         Raises
         ------
         OrganizationError
-            ``FORBIDDEN`` when the policy keeps the actor from creating teams, and ``INVALID_NAME`` for an unusable
-            name.
+            ``FORBIDDEN`` when the actor does not hold ``CREATE_TEAMS``, and ``INVALID_NAME`` for an unusable name.
         """
         team: Team = Team(uuid4().hex, self._names.normalize(name))
-        creator_role: str = self._policy.access_model.creator_role
+        creator_role: str = self._policy.access_model.team_creator_role
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
-            if not actor.role.includes(self._policy.team_creator_role):
-                raise OrganizationError(OrganizationErrorCode.FORBIDDEN)
+            self._access.require_organization_capability(actor, OrganizationCapability.CREATE_TEAMS)
             records.save_team(team)
             records.save_team_membership(TeamMembership(team.team_id, actor_id, creator_role))
         return TeamSummary(team, creator_role)
@@ -101,8 +103,8 @@ class TeamService:
     def get(self, actor_id: str, team_id: str) -> TeamDetail:
         """Read a team with its members, links and requests.
 
-        Every member reads the team and its members; only its own members and administrators see its links and
-        requests, which name projects others may not know of.
+        Every member reads the team and its members; only its own members and those overseeing teams see its links
+        and requests, which name projects others may not know of.
 
         Raises
         ------
@@ -113,9 +115,9 @@ class TeamService:
             actor: Member = self._access.require_member(records, actor_id)
             team: Team = self._access.require_team(records, team_id)
             memberships: list[TeamMembership] = records.list_team_memberships(team_id)
-            is_insider: bool = actor.role is MemberRole.ADMINISTRATOR or any(
-                membership.account_id == actor_id for membership in memberships
-            )
+            is_insider: bool = OrganizationCapability.OVERSEE_TEAMS in self._access.organization_capabilities(
+                actor
+            ) or any(membership.account_id == actor_id for membership in memberships)
             links: list[TeamProjectLink] = records.list_links_of_teams([team_id]) if is_insider else []
             requests: list[LinkRequest] = records.list_link_requests_of_team(team_id) if is_insider else []
             project_ids: set[str] = {link.project_id for link in links} | {request.project_id for request in requests}
@@ -129,43 +131,43 @@ class TeamService:
             )
 
     def rename(self, actor_id: str, team_id: str, name: str) -> TeamSummary:
-        """Rename a team, as one of its leaders, answering with the part the actor plays in it.
+        """Rename a team, as a member holding ``MANAGE_TEAM`` in it, answering with the part the actor plays in it.
 
         Raises
         ------
         OrganizationError
-            ``TEAM_NOT_FOUND`` for an unknown team, ``FORBIDDEN`` when the actor does not lead it, and
+            ``TEAM_NOT_FOUND`` for an unknown team, ``FORBIDDEN`` when the actor does not hold ``MANAGE_TEAM``, and
             ``INVALID_NAME`` for an unusable name.
         """
         renamed: Team = Team(team_id, self._names.normalize(name))
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
             self._access.require_team(records, team_id)
-            self._access.require_team_leader(records, actor, team_id)
+            self._access.require_team_capability(records, actor, team_id, OrganizationCapability.MANAGE_TEAM)
             records.save_team(renamed)
             membership: TeamMembership | None = records.find_team_membership(team_id, actor_id)
         return TeamSummary(renamed, None if membership is None else membership.role)
 
     def delete(self, actor_id: str, team_id: str) -> None:
-        """Delete a team, as one of its leaders, with its memberships, links and requests.
+        """Delete a team, as a member holding ``MANAGE_TEAM`` in it, with its memberships, links and requests.
 
         Raises
         ------
         OrganizationError
-            ``TEAM_NOT_FOUND`` for an unknown team, ``FORBIDDEN`` when the actor does not lead it, and
+            ``TEAM_NOT_FOUND`` for an unknown team, ``FORBIDDEN`` when the actor does not hold ``MANAGE_TEAM``, and
             ``LAST_PROJECT_MANAGER`` when it is all that manages a project.
         """
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
             self._access.require_team(records, team_id)
-            self._access.require_team_leader(records, actor, team_id)
+            self._access.require_team_capability(records, actor, team_id, OrganizationCapability.MANAGE_TEAM)
             for link in records.list_links_of_teams([team_id]):
                 if self._policy.access_model.is_managing_access(link.access):
                     self._rules.ensure_manager_remains(records, link.project_id, without_teams=[team_id])
             records.delete_team(team_id)
 
     def set_member(self, actor_id: str, team_id: str, account_id: str, role: str) -> TeamMembership:
-        """Add a member to a team, or change their role, as one of its leaders.
+        """Add a member to a team, or change their role, as a member holding ``MANAGE_TEAM_MEMBERS`` in it.
 
         Parameters
         ----------
@@ -187,24 +189,35 @@ class TeamService:
         ------
         OrganizationError
             ``UNKNOWN_TEAM_ROLE`` for a role the access model does not define, ``TEAM_NOT_FOUND`` for an unknown
-            team, ``FORBIDDEN`` when the actor does not lead it, ``MEMBER_NOT_FOUND`` when the account has not joined
-            the organization, and ``LAST_TEAM_LEADER`` when the last leader would step down.
+            team, ``FORBIDDEN`` when the actor does not hold ``MANAGE_TEAM_MEMBERS`` or the new or present role gives
+            more than the actor's place, ``MEMBER_NOT_FOUND`` when the account has not joined the organization, and
+            ``LAST_TEAM_LEADER`` when the last leader would step down.
         """
-        if not self._policy.access_model.is_team_role(role):
+        model: AccessModel = self._policy.access_model
+        if not model.is_team_role(role):
             raise OrganizationError(OrganizationErrorCode.UNKNOWN_TEAM_ROLE)
         membership: TeamMembership = TeamMembership(team_id, account_id, role)
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
             self._access.require_team(records, team_id)
-            self._access.require_team_leader(records, actor, team_id)
+            held: frozenset[str] = self._access.require_team_capability(
+                records, actor, team_id, OrganizationCapability.MANAGE_TEAM_MEMBERS
+            )
             self._access.require_other_member(records, account_id)
-            if not self._policy.access_model.is_leading_role(role):
-                self._rules.ensure_leader_remains(records, team_id, account_id)
+            self._access.require_within(held, model.team_role_capabilities(role))
+            present: TeamMembership | None = records.find_team_membership(team_id, account_id)
+            if present is not None:
+                self._access.require_within(held, model.team_role_capabilities(present.role))
+                if model.is_leading_role(present.role) and not model.is_leading_role(role):
+                    self._rules.ensure_leader_remains(records, team_id, account_id)
             records.save_team_membership(membership)
         return membership
 
     def remove_member(self, actor_id: str, team_id: str, account_id: str) -> None:
-        """Take a member out of a team: leaders remove anyone, and members leave by themselves.
+        """Take a member out of a team.
+
+        Members leave by themselves; members holding ``MANAGE_TEAM_MEMBERS`` remove those whose role gives no more
+        than their own place.
 
         Raises
         ------
@@ -212,14 +225,20 @@ class TeamService:
             ``TEAM_NOT_FOUND`` for an unknown team, ``FORBIDDEN`` when the actor may not remove the member,
             ``MEMBER_NOT_FOUND`` when the member is not in the team, and ``LAST_TEAM_LEADER`` for its last leader.
         """
+        model: AccessModel = self._policy.access_model
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
             self._access.require_team(records, team_id)
+            held: frozenset[str] = frozenset()
             if actor_id != account_id:
-                self._access.require_team_leader(records, actor, team_id)
+                held = self._access.require_team_capability(
+                    records, actor, team_id, OrganizationCapability.MANAGE_TEAM_MEMBERS
+                )
             membership: TeamMembership | None = records.find_team_membership(team_id, account_id)
             if membership is None:
                 raise OrganizationError(OrganizationErrorCode.MEMBER_NOT_FOUND)
-            if self._policy.access_model.is_leading_role(membership.role):
+            if actor_id != account_id:
+                self._access.require_within(held, model.team_role_capabilities(membership.role))
+            if model.is_leading_role(membership.role):
                 self._rules.ensure_leader_remains(records, team_id, account_id)
             records.delete_team_membership(team_id, account_id)

@@ -40,10 +40,13 @@ class LinkService:
     def propose(self, actor_id: str, team_id: str, project_id: str, access: str) -> LinkState:
         """Propose a link with some access, or consent to the one the other side proposed.
 
+        Answering for the project gives the team what the access gives, so it needs every capability of the access
+        on the project.
+
         Parameters
         ----------
         actor_id : str
-            Account acting, a manager of the project or a leader of the team.
+            Account acting, holding ``ANSWER_PROJECT_LINKS`` on the project or ``ANSWER_TEAM_LINKS`` in the team.
         team_id : str
             Identifier of the team.
         project_id : str
@@ -61,9 +64,10 @@ class LinkService:
         OrganizationError
             ``UNKNOWN_LINK_ACCESS`` for an access the access model does not define, ``TEAM_NOT_FOUND`` or
             ``PROJECT_NOT_FOUND`` for an unknown team or project, ``FORBIDDEN`` when the actor answers for neither
-            side, ``LINK_SIDE_NOT_ALLOWED`` when the policy keeps the actor's side from
-            proposing, ``LINK_LIMIT_REACHED`` when a limit would be passed, and ``LAST_PROJECT_MANAGER`` when taking
-            ``MANAGE_PROJECT`` away would leave the project with nobody to manage it.
+            side or, answering for the project, does not hold everything the access gives,
+            ``LINK_SIDE_NOT_ALLOWED`` when the policy keeps the actor's side from proposing, ``LINK_LIMIT_REACHED``
+            when a limit would be passed, and ``LAST_PROJECT_MANAGER`` when leaving a managing access would leave the
+            project with nobody to manage it.
         """
         if not self._policy.access_model.is_link_access(access):
             raise OrganizationError(OrganizationErrorCode.UNKNOWN_LINK_ACCESS)
@@ -72,6 +76,10 @@ class LinkService:
             existing: TeamProjectLink | None = records.find_link(team_id, project_id)
             if existing is not None and existing.access == access:
                 return LinkState.ACTIVE
+            if LinkSide.PROJECT in sides:
+                actor: Member = self._access.require_member(records, actor_id)
+                held: frozenset[str] = self._access.project_capabilities(records, actor, project_id)
+                self._access.require_within(held, self._policy.access_model.link_accesses[access])
             request: LinkRequest | None = records.find_link_request(team_id, project_id)
             if request is not None and request.access == access:
                 request = LinkRequest(

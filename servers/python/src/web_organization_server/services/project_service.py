@@ -1,7 +1,8 @@
-"""Projects, their managers, and what members may do with them."""
+"""Projects, their members, and what members may do with them."""
 
 from uuid import uuid4
 
+from ..access_model import AccessModel
 from ..models import (
     LinkRequest,
     Member,
@@ -9,6 +10,7 @@ from ..models import (
     Project,
     ProjectAccess,
     ProjectDetail,
+    ProjectMembership,
     ProjectSummary,
     TeamProjectLink,
 )
@@ -22,10 +24,11 @@ from .organization_rules import OrganizationRules
 
 
 class ProjectService:
-    """Projects, their managers, and what members may do with them.
+    """Projects, their members, and what members may do with them.
 
-    Every project keeps someone to manage it: a member named as its manager, or a team linked with an access giving
-    ``MANAGE_PROJECT``.
+    Members take part in a project through the teams linked to it, or directly in a project role. Every project keeps
+    someone to manage it: a member in a managing project role, or a team linked with a managing access. Nobody gives
+    a project role holding more than they hold on the project, nor changes the role of a member holding more.
 
     Parameters
     ----------
@@ -56,7 +59,7 @@ class ProjectService:
         self._names: NameRule = names
 
     def create(self, actor_id: str, name: str, owner_team_id: str | None = None) -> ProjectSummary:
-        """Create a project, managed by the member creating it or by a team the member leads.
+        """Create a project, as a member holding ``CREATE_PROJECTS``, managed by them or by a team.
 
         Parameters
         ----------
@@ -65,8 +68,8 @@ class ProjectService:
         name : str
             Name of the project.
         owner_team_id : str | None
-            Team to create it under, linked with the access model's ``owner_link_access``, or None to name the actor
-            as its manager.
+            Team to create it under, linked with the access model's ``owner_link_access``, which needs
+            ``ANSWER_TEAM_LINKS`` in it; or None to give the actor the access model's ``project_creator_role``.
 
         Returns
         -------
@@ -76,25 +79,29 @@ class ProjectService:
         Raises
         ------
         OrganizationError
-            ``FORBIDDEN`` when the policy keeps the actor from creating projects or the actor does not lead the
-            team, ``OWNER_TEAM_REQUIRED`` when the policy needs a team, ``TEAM_NOT_FOUND`` for an unknown team,
+            ``FORBIDDEN`` when the actor does not hold ``CREATE_PROJECTS``, or ``ANSWER_TEAM_LINKS`` in the team,
+            ``OWNER_TEAM_REQUIRED`` when the policy needs a team, ``TEAM_NOT_FOUND`` for an unknown team,
             ``LINK_LIMIT_REACHED`` when the team may not take another project, and ``INVALID_NAME`` for an unusable
             name.
         """
         project: Project = Project(uuid4().hex, self._names.normalize(name))
         if owner_team_id is None and self._policy.is_owner_team_required:
             raise OrganizationError(OrganizationErrorCode.OWNER_TEAM_REQUIRED)
+        model: AccessModel = self._policy.access_model
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
-            if not actor.role.includes(self._policy.project_creator_role):
-                raise OrganizationError(OrganizationErrorCode.FORBIDDEN)
+            self._access.require_organization_capability(actor, OrganizationCapability.CREATE_PROJECTS)
             if owner_team_id is None:
                 records.save_project(project)
-                records.add_project_manager(project.project_id, actor_id)
+                records.save_project_membership(
+                    ProjectMembership(project.project_id, actor_id, model.project_creator_role)
+                )
             else:
-                owner_access: str = self._policy.access_model.owner_link_access
+                owner_access: str = model.owner_link_access
                 self._access.require_team(records, owner_team_id)
-                self._access.require_team_leader(records, actor, owner_team_id)
+                self._access.require_team_capability(
+                    records, actor, owner_team_id, OrganizationCapability.ANSWER_TEAM_LINKS
+                )
                 self._rules.check_link_limits(records, owner_team_id, project.project_id, owner_access, None)
                 records.save_project(project)
                 records.save_link(TeamProjectLink(owner_team_id, project.project_id, owner_access))
@@ -120,7 +127,7 @@ class ProjectService:
         return [summary for summary in summaries if summary.capabilities]
 
     def get(self, actor_id: str, project_id: str) -> ProjectDetail:
-        """Read a project with its managers, links and requests, as a member holding some capability on it.
+        """Read a project with its members, links and requests, as a member holding some capability on it.
 
         Raises
         ------
@@ -131,77 +138,114 @@ class ProjectService:
             actor: Member = self._access.require_member(records, actor_id)
             project: Project = self._access.require_project(records, project_id)
             held: frozenset[str] = self._access.require_visible_project(records, actor, project_id)
-            managers: dict[str, Member] = records.find_members(records.list_project_managers(project_id))
+            memberships: list[ProjectMembership] = records.list_project_memberships(project_id)
+            members: dict[str, Member] = records.find_members([membership.account_id for membership in memberships])
             links: list[TeamProjectLink] = records.list_links_of_project(project_id)
             requests: list[LinkRequest] = records.list_link_requests_of_project(project_id)
             team_ids: set[str] = {link.team_id for link in links} | {request.team_id for request in requests}
-            return ProjectDetail(project, held, list(managers.values()), links, requests, records.find_teams(team_ids))
+            return ProjectDetail(project, held, memberships, members, links, requests, records.find_teams(team_ids))
 
     def rename(self, actor_id: str, project_id: str, name: str) -> ProjectSummary:
-        """Rename a project, as one of its managers.
+        """Rename a project, as a member holding ``MANAGE_PROJECT`` on it.
 
         Raises
         ------
         OrganizationError
             ``PROJECT_NOT_FOUND`` when there is no such project or the actor may do nothing with it, ``FORBIDDEN``
-            when the actor does not manage it, and ``INVALID_NAME`` for an unusable name.
+            without ``MANAGE_PROJECT``, and ``INVALID_NAME`` for an unusable name.
         """
         renamed: Project = Project(project_id, self._names.normalize(name))
         with self._store.transaction() as records:
-            held: frozenset[str] = self._require_manager(records, actor_id, project_id)
+            held: frozenset[str] = self._require(records, actor_id, project_id, OrganizationCapability.MANAGE_PROJECT)
             records.save_project(renamed)
         return ProjectSummary(renamed, held)
 
     def delete(self, actor_id: str, project_id: str) -> None:
-        """Delete a project, as one of its managers, with its managers, links and requests.
+        """Delete a project, as a member holding ``MANAGE_PROJECT`` on it, with its members, links and requests.
 
         Raises
         ------
         OrganizationError
             ``PROJECT_NOT_FOUND`` when there is no such project or the actor may do nothing with it, and
-            ``FORBIDDEN`` when the actor does not manage it.
+            ``FORBIDDEN`` without ``MANAGE_PROJECT``.
         """
         with self._store.transaction() as records:
-            self._require_manager(records, actor_id, project_id)
+            self._require(records, actor_id, project_id, OrganizationCapability.MANAGE_PROJECT)
             records.delete_project(project_id)
 
-    def add_manager(self, actor_id: str, project_id: str, account_id: str) -> None:
-        """Name a member as a manager of a project, as one of its managers.
+    def set_member(self, actor_id: str, project_id: str, account_id: str, role: str) -> ProjectMembership:
+        """Add a member to a project directly, or change their role, as a member holding ``MANAGE_PROJECT_MEMBERS``.
+
+        Parameters
+        ----------
+        actor_id : str
+            Account acting.
+        project_id : str
+            Identifier of the project.
+        account_id : str
+            Account of the member.
+        role : str
+            Name of the project role the member plays.
+
+        Returns
+        -------
+        ProjectMembership
+            The member's place in the project.
 
         Raises
         ------
         OrganizationError
-            ``PROJECT_NOT_FOUND`` when there is no such project or the actor may do nothing with it, ``FORBIDDEN``
-            when the actor does not manage it, and ``MEMBER_NOT_FOUND`` when the account has not joined.
+            ``UNKNOWN_PROJECT_ROLE`` for a role the access model does not define, ``PROJECT_NOT_FOUND`` when there is
+            no such project or the actor may do nothing with it, ``FORBIDDEN`` without ``MANAGE_PROJECT_MEMBERS`` or
+            when the new or present role gives more than the actor holds on it, ``MEMBER_NOT_FOUND`` when the
+            account has not joined the organization, and ``LAST_PROJECT_MANAGER`` when nobody else would manage it.
         """
+        model: AccessModel = self._policy.access_model
+        if not model.is_project_role(role):
+            raise OrganizationError(OrganizationErrorCode.UNKNOWN_PROJECT_ROLE)
+        membership: ProjectMembership = ProjectMembership(project_id, account_id, role)
         with self._store.transaction() as records:
-            self._require_manager(records, actor_id, project_id)
+            held: frozenset[str] = self._require(
+                records, actor_id, project_id, OrganizationCapability.MANAGE_PROJECT_MEMBERS
+            )
             self._access.require_other_member(records, account_id)
-            records.add_project_manager(project_id, account_id)
+            self._access.require_within(held, model.project_role_capabilities(role))
+            present: ProjectMembership | None = records.find_project_membership(project_id, account_id)
+            if present is not None:
+                self._access.require_within(held, model.project_role_capabilities(present.role))
+                if model.is_managing_project_role(present.role) and not model.is_managing_project_role(role):
+                    self._rules.ensure_manager_remains(records, project_id, without_member=account_id)
+            records.save_project_membership(membership)
+        return membership
 
-    def remove_manager(self, actor_id: str, project_id: str, account_id: str) -> None:
-        """Stop naming a member as a manager: managers remove anyone, and members step down by themselves.
+    def remove_member(self, actor_id: str, project_id: str, account_id: str) -> None:
+        """Take a member's direct place in a project away, leaving what their teams give.
+
+        Members leave by themselves; members holding ``MANAGE_PROJECT_MEMBERS`` remove those whose role gives no
+        more than they hold on the project.
 
         Raises
         ------
         OrganizationError
             ``PROJECT_NOT_FOUND`` when there is no such project or the actor may do nothing with it, ``FORBIDDEN``
-            when the actor may not remove the manager, ``MEMBER_NOT_FOUND`` when the member is not named as a
-            manager, and ``LAST_PROJECT_MANAGER`` when nobody else would manage it.
+            when the actor may not remove the member, ``MEMBER_NOT_FOUND`` when the member has no place in it, and
+            ``LAST_PROJECT_MANAGER`` when nobody else would manage it.
         """
+        model: AccessModel = self._policy.access_model
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
             self._access.require_project(records, project_id)
-            if actor_id == account_id:
-                self._access.require_visible_project(records, actor, project_id)
-            else:
-                self._access.require_project_capability(
-                    records, actor, project_id, OrganizationCapability.MANAGE_PROJECT
-                )
-            if account_id not in records.list_project_managers(project_id):
+            held: frozenset[str] = self._access.require_visible_project(records, actor, project_id)
+            if actor_id != account_id and OrganizationCapability.MANAGE_PROJECT_MEMBERS not in held:
+                raise OrganizationError(OrganizationErrorCode.FORBIDDEN)
+            membership: ProjectMembership | None = records.find_project_membership(project_id, account_id)
+            if membership is None:
                 raise OrganizationError(OrganizationErrorCode.MEMBER_NOT_FOUND)
-            self._rules.ensure_manager_remains(records, project_id, without_manager=account_id)
-            records.delete_project_manager(project_id, account_id)
+            if actor_id != account_id:
+                self._access.require_within(held, model.project_role_capabilities(membership.role))
+            if model.is_managing_project_role(membership.role):
+                self._rules.ensure_manager_remains(records, project_id, without_member=account_id)
+            records.delete_project_membership(project_id, account_id)
 
     def capabilities_of(self, account_id: str, project_id: str) -> frozenset[str]:
         """Find the capabilities an account holds on a project, for the application's own checks.
@@ -253,9 +297,7 @@ class ProjectService:
             held: frozenset[str] = self._access.require_project_capability(records, member, project_id, needed)
         return ProjectAccess(account_id, project_id, held)
 
-    def _require_manager(self, records: OrganizationRecords, actor_id: str, project_id: str) -> frozenset[str]:
+    def _require(self, records: OrganizationRecords, actor_id: str, project_id: str, needed: str) -> frozenset[str]:
         actor: Member = self._access.require_member(records, actor_id)
         self._access.require_project(records, project_id)
-        return self._access.require_project_capability(
-            records, actor, project_id, OrganizationCapability.MANAGE_PROJECT
-        )
+        return self._access.require_project_capability(records, actor, project_id, needed)

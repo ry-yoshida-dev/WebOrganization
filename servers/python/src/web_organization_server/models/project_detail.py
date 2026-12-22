@@ -1,17 +1,18 @@
-"""Project with its managers, links and requests."""
+"""Project with its members, links and requests."""
 
 from dataclasses import dataclass
 
 from .link_request import LinkRequest
 from .member import Member
 from .project import Project
+from .project_membership import ProjectMembership
 from .team import Team
 from .team_project_link import TeamProjectLink
 
 
 @dataclass(frozen=True)
 class ProjectDetail:
-    """Project with its managers, links and requests.
+    """Project with its members, links and requests.
 
     Parameters
     ----------
@@ -19,8 +20,10 @@ class ProjectDetail:
         The project.
     capabilities : frozenset[str]
         Capabilities the member reading it holds on it.
-    managers : list[Member]
-        Members named as its managers.
+    memberships : list[ProjectMembership]
+        Places of the members given a project role directly.
+    members : dict[str, Member]
+        Those members, by account.
     links : list[TeamProjectLink]
         Teams working on it.
     requests : list[LinkRequest]
@@ -31,7 +34,8 @@ class ProjectDetail:
 
     project: Project
     capabilities: frozenset[str]
-    managers: list[Member]
+    memberships: list[ProjectMembership]
+    members: dict[str, Member]
     links: list[TeamProjectLink]
     requests: list[LinkRequest]
     teams: dict[str, Team]

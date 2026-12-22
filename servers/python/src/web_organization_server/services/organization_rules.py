@@ -2,7 +2,8 @@
 
 from collections.abc import Collection
 
-from ..models import MemberRole, TeamProjectLink
+from ..access_model import AccessModel
+from ..models import Member, TeamProjectLink
 from ..organization_error import OrganizationError
 from ..organization_error_code import OrganizationErrorCode
 from ..organization_policy import OrganizationPolicy
@@ -12,8 +13,9 @@ from ..storage import OrganizationRecords
 class OrganizationRules:
     """Rules every change to the organization must keep, checked before the change is written.
 
-    Every team keeps a member whose role gives ``MANAGE_TEAM``, every project keeps someone to manage it, the
-    organization keeps an administrator, and links stay within the limits of the policy.
+    The organization keeps a member in an administrative role, every team a member in a leading role, and every
+    project a member in a managing role or a team linked with a managing access; links stay within the limits of
+    the policy.
 
     Parameters
     ----------
@@ -25,7 +27,7 @@ class OrganizationRules:
         self._policy: OrganizationPolicy = policy
 
     def ensure_leader_remains(self, records: OrganizationRecords, team_id: str, account_id: str) -> None:
-        """Refuse to take away the last member of a team whose role gives ``MANAGE_TEAM``.
+        """Refuse to take away the last member of a team playing a leading role.
 
         Parameters
         ----------
@@ -53,7 +55,7 @@ class OrganizationRules:
         self,
         records: OrganizationRecords,
         project_id: str,
-        without_manager: str | None = None,
+        without_member: str | None = None,
         without_teams: Collection[str] = (),
     ) -> None:
         """Refuse to leave a project with nobody to manage it.
@@ -64,42 +66,45 @@ class OrganizationRules:
             Records to read.
         project_id : str
             Identifier of the project.
-        without_manager : str | None
-            Account that would stop being named as its manager, if any.
+        without_member : str | None
+            Account that would stop playing a managing project role in it, if any.
         without_teams : Collection[str]
-            Teams that would stop managing it.
+            Teams that would stop being linked to it with a managing access.
 
         Raises
         ------
         OrganizationError
-            ``LAST_PROJECT_MANAGER`` when neither a named manager nor a managing team would be left.
+            ``LAST_PROJECT_MANAGER`` when neither a member in a managing role nor a managing team would be left.
         """
-        managers: set[str] = set(records.list_project_managers(project_id))
-        if without_manager is not None:
-            managers.discard(without_manager)
-        if managers:
-            return
+        model: AccessModel = self._policy.access_model
+        for membership in records.list_project_memberships(project_id):
+            if membership.account_id != without_member and model.is_managing_project_role(membership.role):
+                return
         for link in records.list_links_of_project(project_id):
-            if self._policy.access_model.is_managing_access(link.access) and link.team_id not in without_teams:
+            if model.is_managing_access(link.access) and link.team_id not in without_teams:
                 return
         raise OrganizationError(OrganizationErrorCode.LAST_PROJECT_MANAGER)
 
-    def ensure_administrator_remains(self, records: OrganizationRecords, role: MemberRole) -> None:
-        """Refuse to take away the last administrator.
+    def ensure_administrator_remains(self, records: OrganizationRecords, member: Member) -> None:
+        """Refuse to take away the last member playing an administrative organization role.
 
         Parameters
         ----------
         records : OrganizationRecords
             Records to read.
-        role : MemberRole
-            Present role of the member who would stop being an administrator.
+        member : Member
+            Member who would stop playing their present role.
 
         Raises
         ------
         OrganizationError
-            ``LAST_ADMINISTRATOR`` when the member is the only administrator.
+            ``LAST_ADMINISTRATOR`` when the member is the only one in an administrative role.
         """
-        if role is MemberRole.ADMINISTRATOR and records.count_members_with_role(MemberRole.ADMINISTRATOR) <= 1:
+        model: AccessModel = self._policy.access_model
+        if not model.is_administrative_role(member.role):
+            return
+        administrative: list[str] = [role for role in model.organization_roles if model.is_administrative_role(role)]
+        if records.count_members_with_roles(administrative) <= 1:
             raise OrganizationError(OrganizationErrorCode.LAST_ADMINISTRATOR)
 
     def check_link_limits(

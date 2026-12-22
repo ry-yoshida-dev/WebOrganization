@@ -3,7 +3,7 @@
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Response
 
-from web_organization_server import MemberRole, OrganizationPolicy, WebOrganization
+from web_organization_server import OrganizationPolicy, WebOrganization
 
 _ACCOUNT_COOKIE: str = "demo_account"
 _ACCOUNTS: dict[str, str] = {"admin": "Admin", "alice": "Alice", "bob": "Bob", "carol": "Carol"}
@@ -27,7 +27,7 @@ def build_app() -> FastAPI:
     """
     organization: WebOrganization = WebOrganization.with_sqlite(None, demo_account_id, OrganizationPolicy.mutual())
     for account_id, name in _ACCOUNTS.items():
-        role: MemberRole = MemberRole.ADMINISTRATOR if account_id == "admin" else MemberRole.MEMBER
+        role: str = "administrator" if account_id == "admin" else "member"
         organization.members.enroll(account_id, name, role)
     app: FastAPI = FastAPI(title="WebOrganization demo")
     organization.install(app)

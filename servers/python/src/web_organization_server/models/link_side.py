@@ -6,7 +6,8 @@ from enum import Enum
 class LinkSide(Enum):
     """End of a link between a team and a project, each answered for by its own people.
 
-    Managers of the project answer for the project, and leaders of the team for the team.
+    Members holding ``ANSWER_PROJECT_LINKS`` answer for the project, and those holding ``ANSWER_TEAM_LINKS`` for the
+    team.
     """
 
     PROJECT = "project"

@@ -2,15 +2,16 @@
 
 from .access_model import AccessModel
 from .models import (
+    CapabilityScope,
     LinkRequest,
     LinkSide,
     LinkState,
     Member,
-    MemberRole,
     OrganizationCapability,
     Project,
     ProjectAccess,
     ProjectDetail,
+    ProjectMembership,
     ProjectSummary,
     Team,
     TeamDetail,
@@ -27,12 +28,12 @@ from .web_organization import WebOrganization
 
 __all__ = [
     "AccessModel",
+    "CapabilityScope",
     "LinkRequest",
     "LinkService",
     "LinkSide",
     "LinkState",
     "Member",
-    "MemberRole",
     "MemberService",
     "OrganizationCapability",
     "OrganizationError",
@@ -43,6 +44,7 @@ __all__ = [
     "Project",
     "ProjectAccess",
     "ProjectDetail",
+    "ProjectMembership",
     "ProjectService",
     "ProjectSummary",
     "SqliteOrganizationStore",

@@ -8,8 +8,9 @@ from .team_answer import TeamAnswer
 
 
 class MeAnswer(BaseModel):
-    """Answer: the member reading, with the teams they are in and the projects they may use."""
+    """Answer: the member reading, their organization capabilities, their teams and the projects they may use."""
 
     member: MemberAnswer
+    capabilities: list[str]
     teams: list[TeamAnswer]
     projects: list[ProjectAnswer]

@@ -1,4 +1,4 @@
-from conftest import CAN_EDIT, CAN_VIEW, EDIT, MANAGE, NOTHING, VIEW, OrganizationFactory
+from conftest import CAN_EDIT, CAN_VIEW, EDIT, MANAGE, MANAGER, NOTHING, VIEW, OrganizationFactory
 from refusal import refused
 
 from web_organization_server import (
@@ -100,7 +100,7 @@ def test_the_last_managing_link_stays(organization: WebOrganization) -> None:
         organization.links.propose("alice", team_id, project_id, EDIT)
     with refused(OrganizationErrorCode.LAST_PROJECT_MANAGER):
         organization.links.remove("alice", team_id, project_id)
-    organization.projects.add_manager("alice", project_id, "bob")
+    organization.projects.set_member("alice", project_id, "bob", MANAGER)
     organization.links.remove("alice", team_id, project_id)
     with refused(OrganizationErrorCode.LINK_NOT_FOUND):
         organization.links.remove("bob", team_id, project_id)

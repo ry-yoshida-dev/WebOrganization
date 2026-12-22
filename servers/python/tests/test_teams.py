@@ -1,8 +1,11 @@
-from conftest import CAN_MANAGE, EDITOR, LEADER, NOTHING, VIEWER, OrganizationFactory
+from dataclasses import replace
+
+from conftest import CAN_MANAGE, EDITOR, LEADER, MANAGER, NOTHING, VIEWER, OrganizationFactory
 from refusal import refused
 
 from web_organization_server import (
-    MemberRole,
+    AccessModel,
+    OrganizationCapability,
     OrganizationErrorCode,
     OrganizationPolicy,
     WebOrganization,
@@ -17,8 +20,14 @@ def test_the_creator_leads_the_team(organization: WebOrganization) -> None:
     assert detail.members["alice"].display_name == "Alice"
 
 
-def test_policy_can_keep_members_from_creating_teams(make_organization: OrganizationFactory) -> None:
-    organization = make_organization(OrganizationPolicy(team_creator_role=MemberRole.ADMINISTRATOR))
+def test_organization_roles_can_keep_members_from_creating_teams(make_organization: OrganizationFactory) -> None:
+    roles: dict[str, frozenset[str]] = {
+        "administrator": AccessModel.default().organization_roles["administrator"],
+        "member": frozenset(),
+    }
+    model = replace(AccessModel.default(), organization_roles=roles)
+    assert OrganizationCapability.CREATE_TEAMS not in model.organization_roles["member"]
+    organization = make_organization(OrganizationPolicy(access_model=model))
     with refused(OrganizationErrorCode.FORBIDDEN):
         organization.teams.create("alice", "Design")
     organization.teams.create("admin", "Design")
@@ -74,7 +83,7 @@ def test_a_team_managing_a_project_alone_is_not_deleted(organization: WebOrganiz
     project_id = organization.projects.create("alice", "Site", owner_team_id=team_id).project.project_id
     with refused(OrganizationErrorCode.LAST_PROJECT_MANAGER):
         organization.teams.delete("alice", team_id)
-    organization.projects.add_manager("alice", project_id, "bob")
+    organization.projects.set_member("alice", project_id, "bob", MANAGER)
     organization.teams.delete("alice", team_id)
     assert organization.projects.capabilities_of("alice", project_id) == NOTHING
     assert organization.projects.capabilities_of("bob", project_id) == CAN_MANAGE

@@ -9,10 +9,10 @@ the rules it checks still hold when it writes.
 
 | Component | Responsibility |
 |-----------|----------------|
-| [access_control.py](access_control.py) | Who may do what: administrators, team leaders, and capabilities on projects |
+| [access_control.py](access_control.py) | Who may do what: capabilities held in the organization, in teams and on projects |
 | [link_service.py](link_service.py) | Links between teams and projects, proposed and consented to as the policy says |
-| [member_service.py](member_service.py) | Joining and leaving the organization, and the standing of members |
+| [member_service.py](member_service.py) | Joining and leaving the organization, and the organization roles of members |
 | [name_rule.py](name_rule.py) | Checking of the names members give |
-| [organization_rules.py](organization_rules.py) | Rules every change must keep: leaders, managers, administrators and link limits |
-| [project_service.py](project_service.py) | Projects, their managers, and what members may do with them |
+| [organization_rules.py](organization_rules.py) | Rules every change must keep: administrators, leaders, managers and link limits |
+| [project_service.py](project_service.py) | Projects, their members, and what members may do with them |
 | [team_service.py](team_service.py) | Teams and their members |

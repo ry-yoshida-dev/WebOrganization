@@ -26,6 +26,7 @@ team = organization.teams.create("alice", "Design").team
 organization.teams.set_member("alice", team.team_id, "bob", "editor")
 project = organization.projects.create("alice", "Site", owner_team_id=team.team_id).project
 organization.projects.capabilities_of("bob", project.project_id)  # frozenset({"project.view", "project.edit"})
+organization.projects.set_member("alice", project.project_id, "carol", "viewer")  # without joining the team
 ```
 
 The organization kept in the application's own database:

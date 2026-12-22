@@ -1,4 +1,4 @@
-"""Answer: a project with its managers, links and requests."""
+"""Answer: a project with its members, links and requests."""
 
 from typing import Self
 
@@ -7,16 +7,16 @@ from pydantic import BaseModel
 from ..models import ProjectDetail
 from .link_answer import LinkAnswer
 from .link_request_answer import LinkRequestAnswer
-from .member_answer import MemberAnswer
+from .membership_answer import MembershipAnswer
 
 
 class ProjectDetailAnswer(BaseModel):
-    """Answer: a project with the capabilities the reader holds, its managers, links and requests."""
+    """Answer: a project with the capabilities the reader holds, its direct members, links and requests."""
 
     project_id: str
     name: str
     capabilities: list[str]
-    managers: list[MemberAnswer]
+    members: list[MembershipAnswer]
     links: list[LinkAnswer]
     requests: list[LinkRequestAnswer]
 
@@ -28,7 +28,14 @@ class ProjectDetailAnswer(BaseModel):
             project_id=detail.project.project_id,
             name=project_name,
             capabilities=sorted(detail.capabilities),
-            managers=[MemberAnswer.of(manager) for manager in detail.managers],
+            members=[
+                MembershipAnswer(
+                    account_id=membership.account_id,
+                    display_name=detail.members[membership.account_id].display_name,
+                    role=membership.role,
+                )
+                for membership in detail.memberships
+            ],
             links=[LinkAnswer.of(link, detail.teams[link.team_id].name, project_name) for link in detail.links],
             requests=[
                 LinkRequestAnswer.of(request, detail.teams[request.team_id].name, project_name)

@@ -1,6 +1,7 @@
-"""Joining and leaving the organization, and the standing of members."""
+"""Joining and leaving the organization, and the organization roles of members."""
 
-from ..models import Member, MemberRole
+from ..access_model import AccessModel
+from ..models import Member, OrganizationCapability
 from ..organization_error import OrganizationError
 from ..organization_error_code import OrganizationErrorCode
 from ..organization_policy import OrganizationPolicy
@@ -41,7 +42,7 @@ class MemberService:
         self._rules: OrganizationRules = rules
         self._names: NameRule = names
 
-    def enroll(self, account_id: str, display_name: str, role: MemberRole) -> Member:
+    def enroll(self, account_id: str, display_name: str, role: str) -> Member:
         """Add a member on behalf of the application, without asking who acts; the way to add the first administrator.
 
         Parameters
@@ -50,8 +51,8 @@ class MemberService:
             Account of the person.
         display_name : str
             Name shown to the other members.
-        role : MemberRole
-            Standing in the organization.
+        role : str
+            Name of the organization role the member plays.
 
         Returns
         -------
@@ -63,7 +64,8 @@ class MemberService:
         ValueError
             If ``account_id`` is empty.
         OrganizationError
-            ``INVALID_NAME`` for an unusable name, and ``MEMBER_EXISTS`` when the account has joined already.
+            ``UNKNOWN_ORGANIZATION_ROLE`` for a role the access model does not define, ``INVALID_NAME`` for an
+            unusable name, and ``MEMBER_EXISTS`` when the account has joined already.
         """
         member: Member = self._new_member(account_id, display_name, role)
         with self._store.transaction() as records:
@@ -71,7 +73,7 @@ class MemberService:
         return member
 
     def join(self, account_id: str, display_name: str) -> Member:
-        """Join the organization as a member, when the policy lets anyone signed in do so.
+        """Join the organization in the default organization role, when the policy lets anyone signed in do so.
 
         Parameters
         ----------
@@ -88,15 +90,15 @@ class MemberService:
         Raises
         ------
         OrganizationError
-            ``JOINING_CLOSED`` when members are only added by administrators, ``INVALID_NAME`` for an unusable name,
-            and ``MEMBER_EXISTS`` when the account has joined already.
+            ``JOINING_CLOSED`` when members are only added by others, ``INVALID_NAME`` for an unusable name, and
+            ``MEMBER_EXISTS`` when the account has joined already.
         """
         if not self._policy.is_joining_open:
             raise OrganizationError(OrganizationErrorCode.JOINING_CLOSED)
-        return self.enroll(account_id, display_name, MemberRole.MEMBER)
+        return self.enroll(account_id, display_name, self._policy.access_model.default_organization_role)
 
-    def add(self, actor_id: str, account_id: str, display_name: str, role: MemberRole) -> Member:
-        """Add a member, as an administrator.
+    def add(self, actor_id: str, account_id: str, display_name: str, role: str | None = None) -> Member:
+        """Add a member, as a member holding ``MANAGE_MEMBERS``, in a role giving no more than the actor holds.
 
         Parameters
         ----------
@@ -106,8 +108,8 @@ class MemberService:
             Account of the person added.
         display_name : str
             Name shown to the other members.
-        role : MemberRole
-            Standing in the organization.
+        role : str | None
+            Name of the organization role the member plays, or None for the default one.
 
         Returns
         -------
@@ -117,12 +119,20 @@ class MemberService:
         Raises
         ------
         OrganizationError
-            ``FORBIDDEN`` when the actor is not an administrator, ``INVALID_NAME`` for an unusable name, and
-            ``MEMBER_EXISTS`` when the account has joined already.
+            ``UNKNOWN_ORGANIZATION_ROLE`` for a role the access model does not define, ``FORBIDDEN`` when the actor
+            does not hold ``MANAGE_MEMBERS`` or the role gives more than the actor holds, ``INVALID_NAME`` for an
+            unusable name, and ``MEMBER_EXISTS`` when the account has joined already.
         """
-        member: Member = self._new_member(account_id, display_name, role)
+        model: AccessModel = self._policy.access_model
+        member: Member = self._new_member(
+            account_id, display_name, model.default_organization_role if role is None else role
+        )
         with self._store.transaction() as records:
-            self._access.require_administrator(self._access.require_member(records, actor_id))
+            actor: Member = self._access.require_member(records, actor_id)
+            held: frozenset[str] = self._access.require_organization_capability(
+                actor, OrganizationCapability.MANAGE_MEMBERS
+            )
+            self._access.require_within(held, model.organization_role_capabilities(member.role))
             self._insert(records, member)
         return member
 
@@ -150,11 +160,12 @@ class MemberService:
             return records.list_members()
 
     def update(
-        self, actor_id: str, account_id: str, display_name: str | None = None, role: MemberRole | None = None
+        self, actor_id: str, account_id: str, display_name: str | None = None, role: str | None = None
     ) -> Member:
-        """Change the name or the standing of a member.
+        """Change the name or the organization role of a member.
 
-        Members change their own name; administrators change anyone's name and standing.
+        Members rename themselves. Members holding ``MANAGE_MEMBERS`` rename others and set roles, for members whose
+        role gives no more than they hold, and to roles giving no more than they hold.
 
         Parameters
         ----------
@@ -164,8 +175,8 @@ class MemberService:
             Account of the member changed.
         display_name : str | None
             New name, or None to keep it.
-        role : MemberRole | None
-            New standing, or None to keep it.
+        role : str | None
+            Name of the new organization role, or None to keep it.
 
         Returns
         -------
@@ -175,18 +186,29 @@ class MemberService:
         Raises
         ------
         OrganizationError
-            ``FORBIDDEN`` when the actor may not make the change, ``MEMBER_NOT_FOUND`` for an unknown member,
-            ``INVALID_NAME`` for an unusable name, and ``LAST_ADMINISTRATOR`` when the last administrator would step
-            down.
+            ``UNKNOWN_ORGANIZATION_ROLE`` for a role the access model does not define, ``FORBIDDEN`` when the actor
+            may not make the change, ``MEMBER_NOT_FOUND`` for an unknown member, ``INVALID_NAME`` for an unusable
+            name, and ``LAST_ADMINISTRATOR`` when the last administrator would step down.
         """
+        model: AccessModel = self._policy.access_model
+        if role is not None and not model.is_organization_role(role):
+            raise OrganizationError(OrganizationErrorCode.UNKNOWN_ORGANIZATION_ROLE)
         name: str | None = None if display_name is None else self._names.normalize(display_name)
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
-            if role is not None or actor_id != account_id:
-                self._access.require_administrator(actor)
-            member: Member = self._access.require_other_member(records, account_id)
-            if role is not None and role is not MemberRole.ADMINISTRATOR:
-                self._rules.ensure_administrator_remains(records, member.role)
+            member: Member
+            if role is None and actor_id == account_id:
+                member = actor
+            else:
+                held: frozenset[str] = self._access.require_organization_capability(
+                    actor, OrganizationCapability.MANAGE_MEMBERS
+                )
+                member = self._access.require_other_member(records, account_id)
+                self._access.require_within(held, model.organization_role_capabilities(member.role))
+                if role is not None:
+                    self._access.require_within(held, model.organization_role_capabilities(role))
+                    if not model.is_administrative_role(role):
+                        self._rules.ensure_administrator_remains(records, member)
             changed: Member = Member(
                 account_id, member.display_name if name is None else name, member.role if role is None else role
             )
@@ -194,9 +216,10 @@ class MemberService:
             return changed
 
     def remove(self, actor_id: str, account_id: str) -> None:
-        """Take a member out of the organization, with their places in teams and as managers of projects.
+        """Take a member out of the organization, with their places in teams and projects.
 
-        Members leave by themselves; administrators remove anyone.
+        Members leave by themselves; members holding ``MANAGE_MEMBERS`` remove those whose role gives no more than
+        they hold.
 
         Parameters
         ----------
@@ -212,22 +235,74 @@ class MemberService:
             ``LAST_ADMINISTRATOR``, ``LAST_TEAM_LEADER`` or ``LAST_PROJECT_MANAGER`` when the member is the last one
             holding the organization, a team or a project.
         """
+        model: AccessModel = self._policy.access_model
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
+            member: Member = actor
             if actor_id != account_id:
-                self._access.require_administrator(actor)
-            member: Member = self._access.require_other_member(records, account_id)
-            self._rules.ensure_administrator_remains(records, member.role)
+                held: frozenset[str] = self._access.require_organization_capability(
+                    actor, OrganizationCapability.MANAGE_MEMBERS
+                )
+                member = self._access.require_other_member(records, account_id)
+                self._access.require_within(held, model.organization_role_capabilities(member.role))
+            self._rules.ensure_administrator_remains(records, member)
             for membership in records.list_memberships_of_member(account_id):
-                if self._policy.access_model.is_leading_role(membership.role):
+                if model.is_leading_role(membership.role):
                     self._rules.ensure_leader_remains(records, membership.team_id, account_id)
-            for project_id in records.list_projects_managed_by(account_id):
-                self._rules.ensure_manager_remains(records, project_id, without_manager=account_id)
+            for project_membership in records.list_project_memberships_of_member(account_id):
+                if model.is_managing_project_role(project_membership.role):
+                    self._rules.ensure_manager_remains(
+                        records, project_membership.project_id, without_member=account_id
+                    )
             records.delete_member(account_id)
 
-    def _new_member(self, account_id: str, display_name: str, role: MemberRole) -> Member:
+    def capabilities_of(self, account_id: str) -> frozenset[str]:
+        """Find the capabilities an account holds in the whole organization, for the application's own checks.
+
+        Parameters
+        ----------
+        account_id : str
+            Account asking.
+
+        Returns
+        -------
+        frozenset[str]
+            The capabilities, empty when the account has not joined.
+        """
+        with self._store.transaction() as records:
+            member: Member | None = records.find_member(account_id)
+        return frozenset() if member is None else self._access.organization_capabilities(member)
+
+    def require_capability(self, account_id: str, needed: str) -> Member:
+        """Refuse an account that does not hold a capability in the whole organization.
+
+        Parameters
+        ----------
+        account_id : str
+            Account asking.
+        needed : str
+            Capability needed.
+
+        Returns
+        -------
+        Member
+            The member the account belongs to.
+
+        Raises
+        ------
+        OrganizationError
+            ``NOT_A_MEMBER`` when the account has not joined, and ``FORBIDDEN`` without the capability.
+        """
+        with self._store.transaction() as records:
+            member: Member = self._access.require_member(records, account_id)
+        self._access.require_organization_capability(member, needed)
+        return member
+
+    def _new_member(self, account_id: str, display_name: str, role: str) -> Member:
         if not account_id:
             raise ValueError("account_id must not be empty")
+        if not self._policy.access_model.is_organization_role(role):
+            raise OrganizationError(OrganizationErrorCode.UNKNOWN_ORGANIZATION_ROLE)
         return Member(account_id, self._names.normalize(display_name), role)
 
     @staticmethod

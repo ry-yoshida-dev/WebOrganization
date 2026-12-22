@@ -19,9 +19,9 @@ from .policy_answer import PolicyAnswer
 from .project_answer import ProjectAnswer
 from .project_detail_answer import ProjectDetailAnswer
 from .project_request import ProjectRequest
+from .role_request import RoleRequest
 from .team_answer import TeamAnswer
 from .team_detail_answer import TeamDetailAnswer
-from .team_role_request import TeamRoleRequest
 
 
 class OrganizationRoutes:
@@ -40,7 +40,7 @@ class OrganizationRoutes:
     teams : TeamService
         Teams and their members.
     projects : ProjectService
-        Projects and their managers.
+        Projects and their members.
     links : LinkService
         Links between teams and projects.
     """
@@ -109,10 +109,16 @@ class OrganizationRoutes:
         )
         router.add_api_route("/projects/{project_id}", self._delete_project, methods=["DELETE"], status_code=204)
         router.add_api_route(
-            "/projects/{project_id}/managers/{account_id}", self._add_manager, methods=["PUT"], status_code=204
+            "/projects/{project_id}/members/{account_id}",
+            self._set_project_member,
+            methods=["PUT"],
+            response_model=ProjectDetailAnswer,
         )
         router.add_api_route(
-            "/projects/{project_id}/managers/{account_id}", self._remove_manager, methods=["DELETE"], status_code=204
+            "/projects/{project_id}/members/{account_id}",
+            self._remove_project_member,
+            methods=["DELETE"],
+            status_code=204,
         )
         router.add_api_route(
             "/projects/{project_id}/teams/{team_id}",
@@ -142,6 +148,7 @@ class OrganizationRoutes:
         projects: list[ProjectSummary] = self._projects.list(account_id)
         return MeAnswer(
             member=MemberAnswer.of(member),
+            capabilities=sorted(self._members.capabilities_of(account_id)),
             teams=[TeamAnswer.of_summary(summary) for summary in teams if summary.role is not None],
             projects=[ProjectAnswer.of_summary(summary) for summary in projects if summary.capabilities],
         )
@@ -178,9 +185,7 @@ class OrganizationRoutes:
     def _delete_team(self, request: Request, team_id: str) -> None:
         self._teams.delete(self._account_id_of(request), team_id)
 
-    def _set_team_member(
-        self, request: Request, team_id: str, account_id: str, body: TeamRoleRequest
-    ) -> TeamDetailAnswer:
+    def _set_team_member(self, request: Request, team_id: str, account_id: str, body: RoleRequest) -> TeamDetailAnswer:
         actor_id: str = self._account_id_of(request)
         self._teams.set_member(actor_id, team_id, account_id, body.role)
         return TeamDetailAnswer.of(self._teams.get(actor_id, team_id))
@@ -205,11 +210,15 @@ class OrganizationRoutes:
     def _delete_project(self, request: Request, project_id: str) -> None:
         self._projects.delete(self._account_id_of(request), project_id)
 
-    def _add_manager(self, request: Request, project_id: str, account_id: str) -> None:
-        self._projects.add_manager(self._account_id_of(request), project_id, account_id)
+    def _set_project_member(
+        self, request: Request, project_id: str, account_id: str, body: RoleRequest
+    ) -> ProjectDetailAnswer:
+        actor_id: str = self._account_id_of(request)
+        self._projects.set_member(actor_id, project_id, account_id, body.role)
+        return ProjectDetailAnswer.of(self._projects.get(actor_id, project_id))
 
-    def _remove_manager(self, request: Request, project_id: str, account_id: str) -> None:
-        self._projects.remove_manager(self._account_id_of(request), project_id, account_id)
+    def _remove_project_member(self, request: Request, project_id: str, account_id: str) -> None:
+        self._projects.remove_member(self._account_id_of(request), project_id, account_id)
 
     def _propose_link(
         self, request: Request, project_id: str, team_id: str, body: LinkAccessRequest

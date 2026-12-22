@@ -7,8 +7,8 @@ from ..models import (
     LinkRequest,
     LinkSide,
     Member,
-    MemberRole,
     Project,
+    ProjectMembership,
     Team,
     TeamMembership,
     TeamProjectLink,
@@ -51,23 +51,31 @@ class SqliteOrganizationRecords(OrganizationRecords):
         ).fetchall()
         return [self._member(row) for row in rows]
 
-    def count_members_with_role(self, role: MemberRole) -> int:
-        """Count the members of a standing."""
+    def count_members_with_roles(self, roles: Collection[str]) -> int:
+        """Count the members playing any of several organization roles."""
+        if not roles:
+            return 0
+        placeholders: str = ", ".join("?" for _ in roles)
         row: tuple[int] = self._connection.execute(
-            "SELECT COUNT(*) FROM members WHERE role = ?", (role.value,)
+            f"SELECT COUNT(*) FROM members WHERE role IN ({placeholders})", tuple(roles)
         ).fetchone()
         return row[0]
+
+    def list_organization_roles_in_use(self) -> set[str]:
+        """List the names of the organization roles some member plays."""
+        rows: list[_Row] = self._connection.execute("SELECT DISTINCT role FROM members").fetchall()
+        return {row[0] for row in rows}
 
     def save_member(self, member: Member) -> None:
         """Add a member, or replace the one of the same account."""
         self._connection.execute(
             "INSERT INTO members (account_id, display_name, role) VALUES (?, ?, ?) "
             + "ON CONFLICT (account_id) DO UPDATE SET display_name = excluded.display_name, role = excluded.role",
-            (member.account_id, member.display_name, member.role.value),
+            (member.account_id, member.display_name, member.role),
         )
 
     def delete_member(self, account_id: str) -> None:
-        """Remove a member, with their places in teams and as managers of projects."""
+        """Remove a member, with their places in teams and projects."""
         self._connection.execute("DELETE FROM members WHERE account_id = ?", (account_id,))
 
     def find_team(self, team_id: str) -> Team | None:
@@ -165,34 +173,51 @@ class SqliteOrganizationRecords(OrganizationRecords):
         )
 
     def delete_project(self, project_id: str) -> None:
-        """Remove a project, with its managers, links and requests."""
+        """Remove a project, with its memberships, links and requests."""
         self._connection.execute("DELETE FROM projects WHERE project_id = ?", (project_id,))
 
-    def list_project_managers(self, project_id: str) -> list[str]:
-        """List the accounts named as managers of a project."""
-        rows: list[_Row] = self._connection.execute(
-            "SELECT account_id FROM project_managers WHERE project_id = ? ORDER BY account_id", (project_id,)
-        ).fetchall()
-        return [row[0] for row in rows]
+    def find_project_membership(self, project_id: str, account_id: str) -> ProjectMembership | None:
+        """Find the place of a member in a project."""
+        row: _Row | None = self._connection.execute(
+            "SELECT project_id, account_id, role FROM project_memberships WHERE project_id = ? AND account_id = ?",
+            (project_id, account_id),
+        ).fetchone()
+        return None if row is None else self._project_membership(row)
 
-    def list_projects_managed_by(self, account_id: str) -> list[str]:
-        """List the projects an account is named as a manager of."""
+    def list_project_memberships(self, project_id: str) -> list[ProjectMembership]:
+        """List the places of the members of a project."""
         rows: list[_Row] = self._connection.execute(
-            "SELECT project_id FROM project_managers WHERE account_id = ? ORDER BY project_id", (account_id,)
+            "SELECT project_id, account_id, role FROM project_memberships WHERE project_id = ? ORDER BY account_id",
+            (project_id,),
         ).fetchall()
-        return [row[0] for row in rows]
+        return [self._project_membership(row) for row in rows]
 
-    def add_project_manager(self, project_id: str, account_id: str) -> None:
-        """Name an account as a manager of a project; naming it twice changes nothing."""
+    def list_project_memberships_of_member(self, account_id: str) -> list[ProjectMembership]:
+        """List the places of a member in every project."""
+        rows: list[_Row] = self._connection.execute(
+            "SELECT project_id, account_id, role FROM project_memberships WHERE account_id = ? ORDER BY project_id",
+            (account_id,),
+        ).fetchall()
+        return [self._project_membership(row) for row in rows]
+
+    def save_project_membership(self, membership: ProjectMembership) -> None:
+        """Add a member to a project, or replace their role."""
         self._connection.execute(
-            "INSERT OR IGNORE INTO project_managers (project_id, account_id) VALUES (?, ?)", (project_id, account_id)
+            "INSERT INTO project_memberships (project_id, account_id, role) VALUES (?, ?, ?) "
+            + "ON CONFLICT (project_id, account_id) DO UPDATE SET role = excluded.role",
+            (membership.project_id, membership.account_id, membership.role),
         )
 
-    def delete_project_manager(self, project_id: str, account_id: str) -> None:
-        """Stop naming an account as a manager of a project."""
+    def delete_project_membership(self, project_id: str, account_id: str) -> None:
+        """Remove a member from a project."""
         self._connection.execute(
-            "DELETE FROM project_managers WHERE project_id = ? AND account_id = ?", (project_id, account_id)
+            "DELETE FROM project_memberships WHERE project_id = ? AND account_id = ?", (project_id, account_id)
         )
+
+    def list_project_roles_in_use(self) -> set[str]:
+        """List the names of the project roles some member plays."""
+        rows: list[_Row] = self._connection.execute("SELECT DISTINCT role FROM project_memberships").fetchall()
+        return {row[0] for row in rows}
 
     def list_team_roles_in_use(self) -> set[str]:
         """List the names of the team roles some member plays."""
@@ -304,11 +329,15 @@ class SqliteOrganizationRecords(OrganizationRecords):
 
     @staticmethod
     def _member(row: _Row) -> Member:
-        return Member(row[0], row[1], MemberRole(row[2]))
+        return Member(row[0], row[1], row[2])
 
     @staticmethod
     def _membership(row: _Row) -> TeamMembership:
         return TeamMembership(row[0], row[1], row[2])
+
+    @staticmethod
+    def _project_membership(row: _Row) -> ProjectMembership:
+        return ProjectMembership(row[0], row[1], row[2])
 
     @staticmethod
     def _link(row: _Row) -> TeamProjectLink:

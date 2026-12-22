@@ -1,15 +1,15 @@
-"""How the organization is run: who may create what, and how teams and projects are linked."""
+"""How the organization is run: what members may do, and how teams and projects are linked."""
 
 from dataclasses import dataclass, field
 from typing import Self
 
 from .access_model import AccessModel
-from .models import LinkSide, MemberRole
+from .models import LinkSide
 
 
 @dataclass(frozen=True)
 class OrganizationPolicy:
-    """How the organization is run: who may create what, and how teams and projects are linked.
+    """How the organization is run: what members may do, and how teams and projects are linked.
 
     Organizations think of teams and projects differently. Some give a project its teams, some give a team its
     projects, and some let both sides agree. A link always has the same shape; the policy says which side may
@@ -17,13 +17,13 @@ class OrganizationPolicy:
     linked to it with the access model's ``owner_link_access``, so that the team's leaders manage it. The
     ``project_led``, ``team_led`` and ``mutual`` presets cover the usual cases.
 
-    Administrators may always do everything, and stand for both sides of a link. A changed policy applies to what is
-    done from then on; links already made are kept.
+    What each member may do is decided by the roles of the access model. A changed policy applies to what is done
+    from then on; links already made are kept.
 
     Parameters
     ----------
     access_model : AccessModel
-        Capabilities, team roles and link accesses.
+        Capabilities and the roles giving them.
     proposing_sides : frozenset[LinkSide]
         Sides whose people may propose a link. The other side may always consent to a proposal.
     consenting_sides : frozenset[LinkSide]
@@ -37,10 +37,6 @@ class OrganizationPolicy:
         Most teams one project may be linked to with an access giving ``MANAGE_PROJECT``, or None for no limit.
     is_owner_team_required : bool
         Whether a project can only be created under a team, whose leaders then manage it.
-    team_creator_role : MemberRole
-        Least standing needed to create a team.
-    project_creator_role : MemberRole
-        Least standing needed to create a project.
     is_joining_open : bool
         Whether anyone signed in may join the organization as a member, rather than being added by an administrator.
     is_project_list_open : bool
@@ -59,8 +55,6 @@ class OrganizationPolicy:
     max_projects_per_team: int | None = None
     max_managing_teams_per_project: int | None = None
     is_owner_team_required: bool = False
-    team_creator_role: MemberRole = MemberRole.MEMBER
-    project_creator_role: MemberRole = MemberRole.MEMBER
     is_joining_open: bool = False
     is_project_list_open: bool = False
 
@@ -86,7 +80,7 @@ class OrganizationPolicy:
         Parameters
         ----------
         access_model : AccessModel | None
-            Capabilities, team roles and link accesses, or None for ``AccessModel.default()``.
+            Capabilities and the roles giving them, or None for ``AccessModel.default()``.
         max_projects_per_team : int | None
             Most projects one team may work on; 1 makes every team belong to one project.
 
@@ -109,7 +103,7 @@ class OrganizationPolicy:
         Parameters
         ----------
         access_model : AccessModel | None
-            Capabilities, team roles and link accesses, or None for ``AccessModel.default()``.
+            Capabilities and the roles giving them, or None for ``AccessModel.default()``.
         max_managing_teams_per_project : int | None
             Most teams managing one project; 1 gives every project a single owning team.
 
@@ -133,7 +127,7 @@ class OrganizationPolicy:
         Parameters
         ----------
         access_model : AccessModel | None
-            Capabilities, team roles and link accesses, or None for ``AccessModel.default()``.
+            Capabilities and the roles giving them, or None for ``AccessModel.default()``.
 
         Returns
         -------

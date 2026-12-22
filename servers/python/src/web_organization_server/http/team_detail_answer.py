@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from ..models import TeamDetail
 from .link_answer import LinkAnswer
 from .link_request_answer import LinkRequestAnswer
-from .team_member_answer import TeamMemberAnswer
+from .membership_answer import MembershipAnswer
 
 
 class TeamDetailAnswer(BaseModel):
@@ -15,7 +15,7 @@ class TeamDetailAnswer(BaseModel):
 
     team_id: str
     name: str
-    members: list[TeamMemberAnswer]
+    members: list[MembershipAnswer]
     links: list[LinkAnswer]
     requests: list[LinkRequestAnswer]
 
@@ -27,7 +27,7 @@ class TeamDetailAnswer(BaseModel):
             team_id=detail.team.team_id,
             name=team_name,
             members=[
-                TeamMemberAnswer(
+                MembershipAnswer(
                     account_id=membership.account_id,
                     display_name=detail.members[membership.account_id].display_name,
                     role=membership.role,

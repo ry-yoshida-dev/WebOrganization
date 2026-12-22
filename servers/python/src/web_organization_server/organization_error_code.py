@@ -15,8 +15,10 @@ class OrganizationErrorCode(Enum):
     PROJECT_NOT_FOUND = "project_not_found"
     LINK_NOT_FOUND = "link_not_found"
     INVALID_NAME = "invalid_name"
+    UNKNOWN_ORGANIZATION_ROLE = "unknown_organization_role"
     UNKNOWN_TEAM_ROLE = "unknown_team_role"
     UNKNOWN_LINK_ACCESS = "unknown_link_access"
+    UNKNOWN_PROJECT_ROLE = "unknown_project_role"
     OWNER_TEAM_REQUIRED = "owner_team_required"
     MEMBER_EXISTS = "member_exists"
     LAST_ADMINISTRATOR = "last_administrator"
@@ -52,8 +54,10 @@ class OrganizationErrorCode(Enum):
                 return 409
             case (
                 OrganizationErrorCode.INVALID_NAME
+                | OrganizationErrorCode.UNKNOWN_ORGANIZATION_ROLE
                 | OrganizationErrorCode.UNKNOWN_TEAM_ROLE
                 | OrganizationErrorCode.UNKNOWN_LINK_ACCESS
+                | OrganizationErrorCode.UNKNOWN_PROJECT_ROLE
                 | OrganizationErrorCode.OWNER_TEAM_REQUIRED
             ):
                 return 400

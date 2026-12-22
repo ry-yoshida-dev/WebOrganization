@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Project:
-    """Body of work whose files the members share; who may use it follows from its managers and linked teams.
+    """Body of work whose files the members share; who may use it follows from its members and linked teams.
 
     Parameters
     ----------

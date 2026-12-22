@@ -31,12 +31,13 @@ CREATE TABLE IF NOT EXISTS projects (
     project_id TEXT PRIMARY KEY,
     name TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS project_managers (
+CREATE TABLE IF NOT EXISTS project_memberships (
     project_id TEXT NOT NULL REFERENCES projects (project_id) ON DELETE CASCADE,
     account_id TEXT NOT NULL REFERENCES members (account_id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
     PRIMARY KEY (project_id, account_id)
 );
-CREATE INDEX IF NOT EXISTS project_managers_account_id ON project_managers (account_id);
+CREATE INDEX IF NOT EXISTS project_memberships_account_id ON project_memberships (account_id);
 CREATE TABLE IF NOT EXISTS team_project_links (
     team_id TEXT NOT NULL REFERENCES teams (team_id) ON DELETE CASCADE,
     project_id TEXT NOT NULL REFERENCES projects (project_id) ON DELETE CASCADE,

@@ -4,7 +4,7 @@ from typing import Self
 
 from pydantic import BaseModel
 
-from ..models import Member, MemberRole
+from ..models import Member
 
 
 class MemberAnswer(BaseModel):
@@ -12,7 +12,7 @@ class MemberAnswer(BaseModel):
 
     account_id: str
     display_name: str
-    role: MemberRole
+    role: str
 
     @classmethod
     def of(cls, member: Member) -> Self:

@@ -2,8 +2,6 @@
 
 from dataclasses import dataclass
 
-from .member_role import MemberRole
-
 
 @dataclass(frozen=True)
 class Member:
@@ -15,10 +13,10 @@ class Member:
         Identifier of the person's account, given by the sign-in system.
     display_name : str
         Name shown to the other members.
-    role : MemberRole
-        Standing in the whole organization.
+    role : str
+        Name of the organization role the member plays, as the access model defines it.
     """
 
     account_id: str
     display_name: str
-    role: MemberRole
+    role: str
