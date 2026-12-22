@@ -96,6 +96,9 @@ organization.install(app)
 organization.members.enroll(admin_account_id, "Administrator", "owner")
 ```
 
+`members.enroll` adds a member without asking who acts, and `members.assign` gives an account a role whether it
+has joined or not, for roles the application decides itself, such as administrators named in its settings.
+
 Here `people` add and remove members but cannot make anyone an owner, auditors see every project without managing
 the organization, recruiters fill a team without renaming it or linking it, coordinators run a project without
 deleting its files, and guests are given a project to read without joining a team.

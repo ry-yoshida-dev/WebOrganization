@@ -81,3 +81,19 @@ def test_members_leave_but_do_not_remove_others(organization: WebOrganization) -
     organization.members.remove("bob", "bob")
     with refused(OrganizationErrorCode.MEMBER_NOT_FOUND):
         organization.members.remove("admin", "bob")
+
+
+def test_the_application_assigns_roles(organization: WebOrganization) -> None:
+    joined = organization.members.assign("eve", "Eve", ADMINISTRATOR)
+    assert (joined.display_name, joined.role) == ("Eve", ADMINISTRATOR)
+
+    organization.members.assign("alice", "Someone else", ADMINISTRATOR)
+    alice = organization.members.find("alice")
+    assert (alice.display_name, alice.role) == ("Alice", ADMINISTRATOR)
+
+    organization.members.assign("eve", "Eve", MEMBER)
+    organization.members.assign("alice", "Alice", MEMBER)
+    with refused(OrganizationErrorCode.LAST_ADMINISTRATOR):
+        organization.members.assign("admin", "Admin", MEMBER)
+    with refused(OrganizationErrorCode.UNKNOWN_ORGANIZATION_ROLE):
+        organization.members.assign("bob", "Bob", "owner")

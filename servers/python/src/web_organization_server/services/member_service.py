@@ -72,6 +72,46 @@ class MemberService:
             self._insert(records, member)
         return member
 
+    def assign(self, account_id: str, display_name: str, role: str) -> Member:
+        """Make an account play an organization role on behalf of the application, adding it when it has not joined.
+
+        The way to keep roles the application decides itself, such as administrators named in its settings, since
+        ``update`` changes roles only for a member allowed to. A member who has joined keeps their name.
+
+        Parameters
+        ----------
+        account_id : str
+            Account of the person.
+        display_name : str
+            Name shown to the other members, when the account joins now.
+        role : str
+            Name of the organization role the member plays from now on.
+
+        Returns
+        -------
+        Member
+            The member, in the role.
+
+        Raises
+        ------
+        ValueError
+            If ``account_id`` is empty.
+        OrganizationError
+            ``UNKNOWN_ORGANIZATION_ROLE`` for a role the access model does not define, ``INVALID_NAME`` for an
+            unusable name, and ``LAST_ADMINISTRATOR`` when the last administrator would step down.
+        """
+        joining: Member = self._new_member(account_id, display_name, role)
+        with self._store.transaction() as records:
+            present: Member | None = records.find_member(account_id)
+            if present is None:
+                records.save_member(joining)
+                return joining
+            if not self._policy.access_model.is_administrative_role(role):
+                self._rules.ensure_administrator_remains(records, present)
+            assigned: Member = Member(account_id, present.display_name, role)
+            records.save_member(assigned)
+            return assigned
+
     def join(self, account_id: str, display_name: str) -> Member:
         """Join the organization in the default organization role, when the policy lets anyone signed in do so.
 
