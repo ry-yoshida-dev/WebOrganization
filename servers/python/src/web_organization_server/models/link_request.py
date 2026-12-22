@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 
 from .link_side import LinkSide
-from .project_permission import ProjectPermission
 
 
 @dataclass(frozen=True)
@@ -16,8 +15,8 @@ class LinkRequest:
         Identifier of the team.
     project_id : str
         Identifier of the project.
-    access : ProjectPermission
-        Access asked for.
+    access : str
+        Name of the link access asked for.
     requested_by : str
         Account of the member who asked.
     consented_sides : frozenset[LinkSide]
@@ -26,6 +25,6 @@ class LinkRequest:
 
     team_id: str
     project_id: str
-    access: ProjectPermission
+    access: str
     requested_by: str
     consented_sides: frozenset[LinkSide]

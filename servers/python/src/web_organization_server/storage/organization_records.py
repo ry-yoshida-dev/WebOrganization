@@ -113,6 +113,10 @@ class OrganizationRecords(ABC):
         """Stop naming an account as a manager of a project."""
 
     @abstractmethod
+    def list_team_roles_in_use(self) -> set[str]:
+        """List the names of the team roles some member plays."""
+
+    @abstractmethod
     def find_link(self, team_id: str, project_id: str) -> TeamProjectLink | None:
         """Find the link between a team and a project."""
 
@@ -131,6 +135,10 @@ class OrganizationRecords(ABC):
     @abstractmethod
     def delete_link(self, team_id: str, project_id: str) -> None:
         """Remove the link between a team and a project."""
+
+    @abstractmethod
+    def list_link_accesses_in_use(self) -> set[str]:
+        """List the names of the link accesses some link gives or some request asks for."""
 
     @abstractmethod
     def find_link_request(self, team_id: str, project_id: str) -> LinkRequest | None:

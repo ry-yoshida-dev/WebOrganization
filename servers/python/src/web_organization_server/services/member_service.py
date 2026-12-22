@@ -1,6 +1,6 @@
 """Joining and leaving the organization, and the standing of members."""
 
-from ..models import Member, MemberRole, TeamRole
+from ..models import Member, MemberRole
 from ..organization_error import OrganizationError
 from ..organization_error_code import OrganizationErrorCode
 from ..organization_policy import OrganizationPolicy
@@ -219,7 +219,7 @@ class MemberService:
             member: Member = self._access.require_other_member(records, account_id)
             self._rules.ensure_administrator_remains(records, member.role)
             for membership in records.list_memberships_of_member(account_id):
-                if membership.role is TeamRole.LEADER:
+                if self._policy.access_model.is_leading_role(membership.role):
                     self._rules.ensure_leader_remains(records, membership.team_id, account_id)
             for project_id in records.list_projects_managed_by(account_id):
                 self._rules.ensure_manager_remains(records, project_id, without_manager=account_id)

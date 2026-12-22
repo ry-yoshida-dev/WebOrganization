@@ -5,10 +5,10 @@ from uuid import uuid4
 from ..models import (
     LinkRequest,
     Member,
+    OrganizationCapability,
     Project,
     ProjectAccess,
     ProjectDetail,
-    ProjectPermission,
     ProjectSummary,
     TeamProjectLink,
 )
@@ -24,7 +24,8 @@ from .organization_rules import OrganizationRules
 class ProjectService:
     """Projects, their managers, and what members may do with them.
 
-    Every project keeps someone to manage it: a member named as its manager, or a team linked with ``MANAGE``.
+    Every project keeps someone to manage it: a member named as its manager, or a team linked with an access giving
+    ``MANAGE_PROJECT``.
 
     Parameters
     ----------
@@ -64,7 +65,8 @@ class ProjectService:
         name : str
             Name of the project.
         owner_team_id : str | None
-            Team to create it under, linked with ``MANAGE``, or None to name the actor as its manager.
+            Team to create it under, linked with the access model's ``owner_link_access``, or None to name the actor
+            as its manager.
 
         Returns
         -------
@@ -89,13 +91,14 @@ class ProjectService:
             if owner_team_id is None:
                 records.save_project(project)
                 records.add_project_manager(project.project_id, actor_id)
-                return ProjectSummary(project, ProjectPermission.MANAGE)
-            self._access.require_team(records, owner_team_id)
-            self._access.require_team_leader(records, actor, owner_team_id)
-            self._rules.check_link_limits(records, owner_team_id, project.project_id, ProjectPermission.MANAGE, None)
-            records.save_project(project)
-            records.save_link(TeamProjectLink(owner_team_id, project.project_id, ProjectPermission.MANAGE))
-        return ProjectSummary(project, ProjectPermission.MANAGE)
+            else:
+                owner_access: str = self._policy.access_model.owner_link_access
+                self._access.require_team(records, owner_team_id)
+                self._access.require_team_leader(records, actor, owner_team_id)
+                self._rules.check_link_limits(records, owner_team_id, project.project_id, owner_access, None)
+                records.save_project(project)
+                records.save_link(TeamProjectLink(owner_team_id, project.project_id, owner_access))
+            return ProjectSummary(project, self._access.project_capabilities(records, actor, project.project_id))
 
     def list(self, actor_id: str) -> list[ProjectSummary]:
         """List the projects the actor may use, by name, or every project when the policy opens the list.
@@ -107,36 +110,32 @@ class ProjectService:
         """
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
-            permissions: dict[str, ProjectPermission] = self._access.project_permissions(records, actor)
+            held: dict[str, frozenset[str]] = self._access.projects_capabilities(records, actor)
             projects: list[Project] = records.list_projects()
         summaries: list[ProjectSummary] = [
-            ProjectSummary(project, permissions.get(project.project_id)) for project in projects
+            ProjectSummary(project, held.get(project.project_id, frozenset())) for project in projects
         ]
         if self._policy.is_project_list_open:
             return summaries
-        return [summary for summary in summaries if summary.permission is not None]
+        return [summary for summary in summaries if summary.capabilities]
 
     def get(self, actor_id: str, project_id: str) -> ProjectDetail:
-        """Read a project with its managers, links and requests, as a member who may view it.
+        """Read a project with its managers, links and requests, as a member holding some capability on it.
 
         Raises
         ------
         OrganizationError
-            ``PROJECT_NOT_FOUND`` when there is no such project or the actor may not view it.
+            ``PROJECT_NOT_FOUND`` when there is no such project or the actor may do nothing with it.
         """
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
             project: Project = self._access.require_project(records, project_id)
-            permission: ProjectPermission = self._access.require_project_permission(
-                records, actor, project_id, ProjectPermission.VIEW
-            )
+            held: frozenset[str] = self._access.require_visible_project(records, actor, project_id)
             managers: dict[str, Member] = records.find_members(records.list_project_managers(project_id))
             links: list[TeamProjectLink] = records.list_links_of_project(project_id)
             requests: list[LinkRequest] = records.list_link_requests_of_project(project_id)
             team_ids: set[str] = {link.team_id for link in links} | {request.team_id for request in requests}
-            return ProjectDetail(
-                project, permission, list(managers.values()), links, requests, records.find_teams(team_ids)
-            )
+            return ProjectDetail(project, held, list(managers.values()), links, requests, records.find_teams(team_ids))
 
     def rename(self, actor_id: str, project_id: str, name: str) -> ProjectSummary:
         """Rename a project, as one of its managers.
@@ -144,14 +143,14 @@ class ProjectService:
         Raises
         ------
         OrganizationError
-            ``PROJECT_NOT_FOUND`` when there is no such project or the actor may not view it, ``FORBIDDEN`` when the
-            actor does not manage it, and ``INVALID_NAME`` for an unusable name.
+            ``PROJECT_NOT_FOUND`` when there is no such project or the actor may do nothing with it, ``FORBIDDEN``
+            when the actor does not manage it, and ``INVALID_NAME`` for an unusable name.
         """
         renamed: Project = Project(project_id, self._names.normalize(name))
         with self._store.transaction() as records:
-            self._require_manager(records, actor_id, project_id)
+            held: frozenset[str] = self._require_manager(records, actor_id, project_id)
             records.save_project(renamed)
-        return ProjectSummary(renamed, ProjectPermission.MANAGE)
+        return ProjectSummary(renamed, held)
 
     def delete(self, actor_id: str, project_id: str) -> None:
         """Delete a project, as one of its managers, with its managers, links and requests.
@@ -159,8 +158,8 @@ class ProjectService:
         Raises
         ------
         OrganizationError
-            ``PROJECT_NOT_FOUND`` when there is no such project or the actor may not view it, and ``FORBIDDEN`` when
-            the actor does not manage it.
+            ``PROJECT_NOT_FOUND`` when there is no such project or the actor may do nothing with it, and
+            ``FORBIDDEN`` when the actor does not manage it.
         """
         with self._store.transaction() as records:
             self._require_manager(records, actor_id, project_id)
@@ -172,8 +171,8 @@ class ProjectService:
         Raises
         ------
         OrganizationError
-            ``PROJECT_NOT_FOUND`` when there is no such project or the actor may not view it, ``FORBIDDEN`` when the
-            actor does not manage it, and ``MEMBER_NOT_FOUND`` when the account has not joined.
+            ``PROJECT_NOT_FOUND`` when there is no such project or the actor may do nothing with it, ``FORBIDDEN``
+            when the actor does not manage it, and ``MEMBER_NOT_FOUND`` when the account has not joined.
         """
         with self._store.transaction() as records:
             self._require_manager(records, actor_id, project_id)
@@ -186,22 +185,26 @@ class ProjectService:
         Raises
         ------
         OrganizationError
-            ``PROJECT_NOT_FOUND`` when there is no such project or the actor may not view it, ``FORBIDDEN`` when the
-            actor may not remove the manager, ``MEMBER_NOT_FOUND`` when the member is not named as a manager, and
-            ``LAST_PROJECT_MANAGER`` when nobody else would manage it.
+            ``PROJECT_NOT_FOUND`` when there is no such project or the actor may do nothing with it, ``FORBIDDEN``
+            when the actor may not remove the manager, ``MEMBER_NOT_FOUND`` when the member is not named as a
+            manager, and ``LAST_PROJECT_MANAGER`` when nobody else would manage it.
         """
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
             self._access.require_project(records, project_id)
-            needed: ProjectPermission = ProjectPermission.VIEW if actor_id == account_id else ProjectPermission.MANAGE
-            self._access.require_project_permission(records, actor, project_id, needed)
+            if actor_id == account_id:
+                self._access.require_visible_project(records, actor, project_id)
+            else:
+                self._access.require_project_capability(
+                    records, actor, project_id, OrganizationCapability.MANAGE_PROJECT
+                )
             if account_id not in records.list_project_managers(project_id):
                 raise OrganizationError(OrganizationErrorCode.MEMBER_NOT_FOUND)
             self._rules.ensure_manager_remains(records, project_id, without_manager=account_id)
             records.delete_project_manager(project_id, account_id)
 
-    def permission_of(self, account_id: str, project_id: str) -> ProjectPermission | None:
-        """Find what an account may do with a project, for the application's own checks.
+    def capabilities_of(self, account_id: str, project_id: str) -> frozenset[str]:
+        """Find the capabilities an account holds on a project, for the application's own checks.
 
         Parameters
         ----------
@@ -212,17 +215,17 @@ class ProjectService:
 
         Returns
         -------
-        ProjectPermission | None
-            The most the account may do, or None when nothing, it has not joined, or there is no such project.
+        frozenset[str]
+            The capabilities, empty when the account may do nothing, has not joined, or there is no such project.
         """
         with self._store.transaction() as records:
             member: Member | None = records.find_member(account_id)
             if member is None or records.find_project(project_id) is None:
-                return None
-            return self._access.project_permission(records, member, project_id)
+                return frozenset()
+            return self._access.project_capabilities(records, member, project_id)
 
-    def require_access(self, account_id: str, project_id: str, needed: ProjectPermission) -> ProjectAccess:
-        """Refuse an account that may not do enough with a project.
+    def require_access(self, account_id: str, project_id: str, needed: str) -> ProjectAccess:
+        """Refuse an account that does not hold a capability on a project.
 
         Parameters
         ----------
@@ -230,27 +233,29 @@ class ProjectService:
             Account asking.
         project_id : str
             Identifier of the project.
-        needed : ProjectPermission
-            Least needed.
+        needed : str
+            Capability needed.
 
         Returns
         -------
         ProjectAccess
-            What the account may do.
+            The capabilities the account holds.
 
         Raises
         ------
         OrganizationError
             ``NOT_A_MEMBER`` when the account has not joined, ``PROJECT_NOT_FOUND`` when there is no such project or
-            the account may do nothing with it, and ``FORBIDDEN`` when it may not do enough.
+            the account may do nothing with it, and ``FORBIDDEN`` without the capability.
         """
         with self._store.transaction() as records:
             member: Member = self._access.require_member(records, account_id)
             self._access.require_project(records, project_id)
-            permission: ProjectPermission = self._access.require_project_permission(records, member, project_id, needed)
-        return ProjectAccess(account_id, project_id, permission)
+            held: frozenset[str] = self._access.require_project_capability(records, member, project_id, needed)
+        return ProjectAccess(account_id, project_id, held)
 
-    def _require_manager(self, records: OrganizationRecords, actor_id: str, project_id: str) -> None:
+    def _require_manager(self, records: OrganizationRecords, actor_id: str, project_id: str) -> frozenset[str]:
         actor: Member = self._access.require_member(records, actor_id)
         self._access.require_project(records, project_id)
-        self._access.require_project_permission(records, actor, project_id, ProjectPermission.MANAGE)
+        return self._access.require_project_capability(
+            records, actor, project_id, OrganizationCapability.MANAGE_PROJECT
+        )

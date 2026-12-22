@@ -6,11 +6,13 @@ from pydantic import BaseModel
 
 from ..models import LinkSide, MemberRole
 from ..organization_policy import OrganizationPolicy
+from .access_model_answer import AccessModelAnswer
 
 
 class PolicyAnswer(BaseModel):
     """Answer: how the organization is run, for the screens to offer only what is allowed."""
 
+    access_model: AccessModelAnswer
     proposing_sides: list[LinkSide]
     consenting_sides: list[LinkSide]
     max_teams_per_project: int | None
@@ -26,6 +28,7 @@ class PolicyAnswer(BaseModel):
     def of(cls, policy: OrganizationPolicy) -> Self:
         """Describe a policy."""
         return cls(
+            access_model=AccessModelAnswer.of(policy.access_model),
             proposing_sides=sorted(policy.proposing_sides, key=lambda side: side.value),
             consenting_sides=sorted(policy.consenting_sides, key=lambda side: side.value),
             max_teams_per_project=policy.max_teams_per_project,

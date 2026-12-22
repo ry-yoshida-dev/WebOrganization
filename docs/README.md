@@ -8,5 +8,5 @@ Reference material for applications using WebOrganization.
 
 | Component | Responsibility |
 |-----------|----------------|
-| [policy.md](policy.md) | Roles, permissions, and the settings of `OrganizationPolicy` |
+| [policy.md](policy.md) | Capabilities, roles, and the settings of `OrganizationPolicy` |
 | [protocol.md](protocol.md) | Routes between the screens and the server |

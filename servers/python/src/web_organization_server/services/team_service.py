@@ -6,12 +6,10 @@ from ..models import (
     LinkRequest,
     Member,
     MemberRole,
-    ProjectPermission,
     Team,
     TeamDetail,
     TeamMembership,
     TeamProjectLink,
-    TeamRole,
     TeamSummary,
 )
 from ..organization_error import OrganizationError
@@ -24,7 +22,7 @@ from .organization_rules import OrganizationRules
 
 
 class TeamService:
-    """Teams and their members. Every team has at least one leader, who manages it.
+    """Teams and their members. Every team has at least one leader, a member whose role gives ``MANAGE_TEAM``.
 
     Parameters
     ----------
@@ -55,12 +53,12 @@ class TeamService:
         self._names: NameRule = names
 
     def create(self, actor_id: str, name: str) -> TeamSummary:
-        """Create a team, led by the member creating it.
+        """Create a team, led by the member creating it in the access model's ``creator_role``.
 
         Parameters
         ----------
         actor_id : str
-            Account acting, who becomes the leader.
+            Account acting, who becomes a leader.
         name : str
             Name of the team.
 
@@ -76,13 +74,14 @@ class TeamService:
             name.
         """
         team: Team = Team(uuid4().hex, self._names.normalize(name))
+        creator_role: str = self._policy.access_model.creator_role
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
             if not actor.role.includes(self._policy.team_creator_role):
                 raise OrganizationError(OrganizationErrorCode.FORBIDDEN)
             records.save_team(team)
-            records.save_team_membership(TeamMembership(team.team_id, actor_id, TeamRole.LEADER))
-        return TeamSummary(team, TeamRole.LEADER)
+            records.save_team_membership(TeamMembership(team.team_id, actor_id, creator_role))
+        return TeamSummary(team, creator_role)
 
     def list(self, actor_id: str) -> list[TeamSummary]:
         """List every team, by name, with the part the actor plays in each.
@@ -94,7 +93,7 @@ class TeamService:
         """
         with self._store.transaction() as records:
             self._access.require_member(records, actor_id)
-            roles: dict[str, TeamRole] = {
+            roles: dict[str, str] = {
                 membership.team_id: membership.role for membership in records.list_memberships_of_member(actor_id)
             }
             return [TeamSummary(team, roles.get(team.team_id)) for team in records.list_teams()]
@@ -161,11 +160,11 @@ class TeamService:
             self._access.require_team(records, team_id)
             self._access.require_team_leader(records, actor, team_id)
             for link in records.list_links_of_teams([team_id]):
-                if link.access is ProjectPermission.MANAGE:
+                if self._policy.access_model.is_managing_access(link.access):
                     self._rules.ensure_manager_remains(records, link.project_id, without_teams=[team_id])
             records.delete_team(team_id)
 
-    def set_member(self, actor_id: str, team_id: str, account_id: str, role: TeamRole) -> TeamMembership:
+    def set_member(self, actor_id: str, team_id: str, account_id: str, role: str) -> TeamMembership:
         """Add a member to a team, or change their role, as one of its leaders.
 
         Parameters
@@ -176,8 +175,8 @@ class TeamService:
             Identifier of the team.
         account_id : str
             Account of the member.
-        role : TeamRole
-            Part the member plays.
+        role : str
+            Name of the team role the member plays.
 
         Returns
         -------
@@ -187,17 +186,19 @@ class TeamService:
         Raises
         ------
         OrganizationError
-            ``TEAM_NOT_FOUND`` for an unknown team, ``FORBIDDEN`` when the actor does not lead it,
-            ``MEMBER_NOT_FOUND`` when the account has not joined the organization, and ``LAST_TEAM_LEADER`` when the
-            last leader would step down.
+            ``UNKNOWN_TEAM_ROLE`` for a role the access model does not define, ``TEAM_NOT_FOUND`` for an unknown
+            team, ``FORBIDDEN`` when the actor does not lead it, ``MEMBER_NOT_FOUND`` when the account has not joined
+            the organization, and ``LAST_TEAM_LEADER`` when the last leader would step down.
         """
+        if not self._policy.access_model.is_team_role(role):
+            raise OrganizationError(OrganizationErrorCode.UNKNOWN_TEAM_ROLE)
         membership: TeamMembership = TeamMembership(team_id, account_id, role)
         with self._store.transaction() as records:
             actor: Member = self._access.require_member(records, actor_id)
             self._access.require_team(records, team_id)
             self._access.require_team_leader(records, actor, team_id)
             self._access.require_other_member(records, account_id)
-            if role is not TeamRole.LEADER:
+            if not self._policy.access_model.is_leading_role(role):
                 self._rules.ensure_leader_remains(records, team_id, account_id)
             records.save_team_membership(membership)
         return membership
@@ -219,6 +220,6 @@ class TeamService:
             membership: TeamMembership | None = records.find_team_membership(team_id, account_id)
             if membership is None:
                 raise OrganizationError(OrganizationErrorCode.MEMBER_NOT_FOUND)
-            if membership.role is TeamRole.LEADER:
+            if self._policy.access_model.is_leading_role(membership.role):
                 self._rules.ensure_leader_remains(records, team_id, account_id)
             records.delete_team_membership(team_id, account_id)

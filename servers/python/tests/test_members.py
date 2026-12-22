@@ -1,12 +1,10 @@
-from conftest import OrganizationFactory
+from conftest import CAN_MANAGE, LEADER, OrganizationFactory
 from refusal import refused
 
 from web_organization_server import (
     MemberRole,
     OrganizationErrorCode,
     OrganizationPolicy,
-    ProjectPermission,
-    TeamRole,
     WebOrganization,
 )
 
@@ -70,12 +68,12 @@ def test_leaving_keeps_teams_and_projects_held(organization: WebOrganization) ->
         organization.members.remove("alice", "alice")
     with refused(OrganizationErrorCode.LAST_PROJECT_MANAGER):
         organization.members.remove("admin", "bob")
-    organization.teams.set_member("alice", team.team_id, "carol", TeamRole.LEADER)
+    organization.teams.set_member("alice", team.team_id, "carol", LEADER)
     organization.projects.add_manager("bob", project.project_id, "carol")
     organization.members.remove("alice", "alice")
     organization.members.remove("admin", "bob")
     assert [member.account_id for member in organization.members.list("carol")] == ["admin", "carol", "dave"]
-    assert organization.projects.permission_of("carol", project.project_id) is ProjectPermission.MANAGE
+    assert organization.projects.capabilities_of("carol", project.project_id) == CAN_MANAGE
 
 
 def test_members_leave_but_do_not_remove_others(organization: WebOrganization) -> None:

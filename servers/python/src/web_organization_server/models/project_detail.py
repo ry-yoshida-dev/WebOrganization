@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from .link_request import LinkRequest
 from .member import Member
 from .project import Project
-from .project_permission import ProjectPermission
 from .team import Team
 from .team_project_link import TeamProjectLink
 
@@ -18,8 +17,8 @@ class ProjectDetail:
     ----------
     project : Project
         The project.
-    permission : ProjectPermission
-        What the member reading it may do.
+    capabilities : frozenset[str]
+        Capabilities the member reading it holds on it.
     managers : list[Member]
         Members named as its managers.
     links : list[TeamProjectLink]
@@ -31,7 +30,7 @@ class ProjectDetail:
     """
 
     project: Project
-    permission: ProjectPermission
+    capabilities: frozenset[str]
     managers: list[Member]
     links: list[TeamProjectLink]
     requests: list[LinkRequest]

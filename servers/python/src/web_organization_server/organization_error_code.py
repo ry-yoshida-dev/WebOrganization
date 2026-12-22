@@ -15,6 +15,8 @@ class OrganizationErrorCode(Enum):
     PROJECT_NOT_FOUND = "project_not_found"
     LINK_NOT_FOUND = "link_not_found"
     INVALID_NAME = "invalid_name"
+    UNKNOWN_TEAM_ROLE = "unknown_team_role"
+    UNKNOWN_LINK_ACCESS = "unknown_link_access"
     OWNER_TEAM_REQUIRED = "owner_team_required"
     MEMBER_EXISTS = "member_exists"
     LAST_ADMINISTRATOR = "last_administrator"
@@ -48,5 +50,10 @@ class OrganizationErrorCode(Enum):
                 | OrganizationErrorCode.LINK_LIMIT_REACHED
             ):
                 return 409
-            case OrganizationErrorCode.INVALID_NAME | OrganizationErrorCode.OWNER_TEAM_REQUIRED:
+            case (
+                OrganizationErrorCode.INVALID_NAME
+                | OrganizationErrorCode.UNKNOWN_TEAM_ROLE
+                | OrganizationErrorCode.UNKNOWN_LINK_ACCESS
+                | OrganizationErrorCode.OWNER_TEAM_REQUIRED
+            ):
                 return 400

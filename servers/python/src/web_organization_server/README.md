@@ -9,6 +9,7 @@ the entry point.
 
 | Component | Responsibility |
 |-----------|----------------|
+| [access_model.py](access_model.py) | Capabilities, team roles and link accesses: what members may do with projects |
 | [http](http/README.md) | Routes and the shapes of requests and answers |
 | [models](models/README.md) | Data the services work on |
 | [organization_error.py](organization_error.py) | Error raised when a request is refused |

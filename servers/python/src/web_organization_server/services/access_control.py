@@ -1,15 +1,15 @@
 """Who may do what in the organization."""
 
+from ..access_model import AccessModel
 from ..models import (
     LinkSide,
     Member,
     MemberRole,
+    OrganizationCapability,
     Project,
-    ProjectPermission,
     Team,
     TeamMembership,
     TeamProjectLink,
-    TeamRole,
 )
 from ..organization_error import OrganizationError
 from ..organization_error_code import OrganizationErrorCode
@@ -19,10 +19,18 @@ from ..storage import OrganizationRecords
 class AccessControl:
     """Who may do what in the organization, read from the records of one transaction.
 
-    Administrators may do everything. A project is managed by the members named as its managers and by the leaders
-    of the teams linked to it with ``MANAGE``; other members of linked teams get what their role allows of the
-    link's access. A team is answered for by its leaders.
+    Administrators may do everything. Members named as managers of a project hold every capability on it; other
+    members hold what the access model grants them through the teams linked to it. A team is answered for by the
+    members whose role gives ``MANAGE_TEAM``.
+
+    Parameters
+    ----------
+    model : AccessModel
+        Capabilities, team roles and link accesses.
     """
+
+    def __init__(self, model: AccessModel) -> None:
+        self._model: AccessModel = model
 
     def require_member(self, records: OrganizationRecords, account_id: str) -> Member:
         """Find the member an account belongs to.
@@ -112,11 +120,11 @@ class AccessControl:
             raise OrganizationError(OrganizationErrorCode.FORBIDDEN)
 
     def is_team_leader(self, records: OrganizationRecords, member: Member, team_id: str) -> bool:
-        """Tell whether a member answers for a team: one of its leaders, or an administrator."""
+        """Tell whether a member answers for a team: one whose role gives ``MANAGE_TEAM``, or an administrator."""
         if member.role is MemberRole.ADMINISTRATOR:
             return True
         membership: TeamMembership | None = records.find_team_membership(team_id, member.account_id)
-        return membership is not None and membership.role is TeamRole.LEADER
+        return membership is not None and self._model.is_leading_role(membership.role)
 
     def require_team_leader(self, records: OrganizationRecords, member: Member, team_id: str) -> None:
         """Refuse members who do not answer for a team.
@@ -124,15 +132,13 @@ class AccessControl:
         Raises
         ------
         OrganizationError
-            ``FORBIDDEN`` when the member is neither one of its leaders nor an administrator.
+            ``FORBIDDEN`` when the member neither has a role giving ``MANAGE_TEAM`` in it nor is an administrator.
         """
         if not self.is_team_leader(records, member, team_id):
             raise OrganizationError(OrganizationErrorCode.FORBIDDEN)
 
-    def project_permission(
-        self, records: OrganizationRecords, member: Member, project_id: str
-    ) -> ProjectPermission | None:
-        """Find what a member may do with a project.
+    def project_capabilities(self, records: OrganizationRecords, member: Member, project_id: str) -> frozenset[str]:
+        """Find the capabilities a member holds on a project.
 
         Parameters
         ----------
@@ -145,18 +151,21 @@ class AccessControl:
 
         Returns
         -------
-        ProjectPermission | None
-            The most the member may do, or None when nothing.
+        frozenset[str]
+            The capabilities, empty when the member may do nothing with it.
         """
         if member.role is MemberRole.ADMINISTRATOR or member.account_id in records.list_project_managers(project_id):
-            return ProjectPermission.MANAGE
-        roles: dict[str, TeamRole] = {
-            membership.team_id: membership.role for membership in records.list_memberships_of_member(member.account_id)
-        }
-        return self._highest_granted(roles, records.list_links_of_project(project_id))
+            return self._model.project_capabilities
+        roles: dict[str, str] = self._roles_of(records, member)
+        held: set[str] = set()
+        for link in records.list_links_of_project(project_id):
+            role: str | None = roles.get(link.team_id)
+            if role is not None:
+                held |= self._model.grant(role, link.access)
+        return frozenset(held)
 
-    def project_permissions(self, records: OrganizationRecords, member: Member) -> dict[str, ProjectPermission]:
-        """Find every project a member may use.
+    def projects_capabilities(self, records: OrganizationRecords, member: Member) -> dict[str, frozenset[str]]:
+        """Find every project a member may use, with the capabilities held on each.
 
         Parameters
         ----------
@@ -167,27 +176,54 @@ class AccessControl:
 
         Returns
         -------
-        dict[str, ProjectPermission]
-            The most the member may do with each, by project.
+        dict[str, frozenset[str]]
+            The capabilities, never empty, by project.
         """
+        everything: frozenset[str] = self._model.project_capabilities
         if member.role is MemberRole.ADMINISTRATOR:
-            return {project.project_id: ProjectPermission.MANAGE for project in records.list_projects()}
-        permissions: dict[str, ProjectPermission] = {
-            project_id: ProjectPermission.MANAGE for project_id in records.list_projects_managed_by(member.account_id)
+            return {project.project_id: everything for project in records.list_projects()}
+        held: dict[str, frozenset[str]] = {
+            project_id: everything for project_id in records.list_projects_managed_by(member.account_id)
         }
-        roles: dict[str, TeamRole] = {
-            membership.team_id: membership.role for membership in records.list_memberships_of_member(member.account_id)
-        }
-        for link in records.list_links_of_teams(roles.keys()):
-            permissions[link.project_id] = self._higher(
-                permissions.get(link.project_id), roles[link.team_id].grant(link.access)
-            )
-        return permissions
+        roles: dict[str, str] = self._roles_of(records, member)
+        links: list[TeamProjectLink] = records.list_links_of_teams(roles.keys())
+        for link in links:
+            granted: frozenset[str] = self._model.grant(roles[link.team_id], link.access)
+            if granted:
+                held[link.project_id] = held.get(link.project_id, frozenset()) | granted
+        return held
 
-    def require_project_permission(
-        self, records: OrganizationRecords, member: Member, project_id: str, needed: ProjectPermission
-    ) -> ProjectPermission:
-        """Refuse members who may not do enough with a project.
+    def require_visible_project(self, records: OrganizationRecords, member: Member, project_id: str) -> frozenset[str]:
+        """Refuse members who may do nothing with a project, telling them it does not exist.
+
+        Parameters
+        ----------
+        records : OrganizationRecords
+            Records to read.
+        member : Member
+            The member.
+        project_id : str
+            Identifier of the project, which must exist.
+
+        Returns
+        -------
+        frozenset[str]
+            The capabilities the member holds on it, never empty.
+
+        Raises
+        ------
+        OrganizationError
+            ``PROJECT_NOT_FOUND`` when the member holds no capability on it.
+        """
+        held: frozenset[str] = self.project_capabilities(records, member, project_id)
+        if not held:
+            raise OrganizationError(OrganizationErrorCode.PROJECT_NOT_FOUND)
+        return held
+
+    def require_project_capability(
+        self, records: OrganizationRecords, member: Member, project_id: str, needed: str
+    ) -> frozenset[str]:
+        """Refuse members who do not hold a capability on a project.
 
         A member who may do nothing with it is told it does not exist, so that its existence is not given away.
 
@@ -199,25 +235,23 @@ class AccessControl:
             The member.
         project_id : str
             Identifier of the project, which must exist.
-        needed : ProjectPermission
-            Least needed.
+        needed : str
+            Capability needed.
 
         Returns
         -------
-        ProjectPermission
-            The most the member may do.
+        frozenset[str]
+            The capabilities the member holds on it.
 
         Raises
         ------
         OrganizationError
-            ``PROJECT_NOT_FOUND`` when the member may do nothing with it, and ``FORBIDDEN`` when not enough.
+            ``PROJECT_NOT_FOUND`` when the member may do nothing with it, and ``FORBIDDEN`` without the capability.
         """
-        permission: ProjectPermission | None = self.project_permission(records, member, project_id)
-        if permission is None:
-            raise OrganizationError(OrganizationErrorCode.PROJECT_NOT_FOUND)
-        if not permission.includes(needed):
+        held: frozenset[str] = self.require_visible_project(records, member, project_id)
+        if needed not in held:
             raise OrganizationError(OrganizationErrorCode.FORBIDDEN)
-        return permission
+        return held
 
     def sides_of(
         self, records: OrganizationRecords, member: Member, team_id: str, project_id: str
@@ -241,20 +275,14 @@ class AccessControl:
             The project when the member manages it, and the team when the member leads it.
         """
         sides: set[LinkSide] = set()
-        if self.project_permission(records, member, project_id) is ProjectPermission.MANAGE:
+        if OrganizationCapability.MANAGE_PROJECT in self.project_capabilities(records, member, project_id):
             sides.add(LinkSide.PROJECT)
         if self.is_team_leader(records, member, team_id):
             sides.add(LinkSide.TEAM)
         return frozenset(sides)
 
-    def _highest_granted(self, roles: dict[str, TeamRole], links: list[TeamProjectLink]) -> ProjectPermission | None:
-        highest: ProjectPermission | None = None
-        for link in links:
-            role: TeamRole | None = roles.get(link.team_id)
-            if role is not None:
-                highest = self._higher(highest, role.grant(link.access))
-        return highest
-
     @staticmethod
-    def _higher(current: ProjectPermission | None, candidate: ProjectPermission) -> ProjectPermission:
-        return candidate if current is None or candidate.includes(current) else current
+    def _roles_of(records: OrganizationRecords, member: Member) -> dict[str, str]:
+        return {
+            membership.team_id: membership.role for membership in records.list_memberships_of_member(member.account_id)
+        }

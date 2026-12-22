@@ -2,7 +2,7 @@
 
 from collections.abc import Collection
 
-from ..models import MemberRole, ProjectPermission, TeamProjectLink, TeamRole
+from ..models import MemberRole, TeamProjectLink
 from ..organization_error import OrganizationError
 from ..organization_error_code import OrganizationErrorCode
 from ..organization_policy import OrganizationPolicy
@@ -12,8 +12,8 @@ from ..storage import OrganizationRecords
 class OrganizationRules:
     """Rules every change to the organization must keep, checked before the change is written.
 
-    Every team keeps a leader, every project keeps someone to manage it, the organization keeps an administrator,
-    and links stay within the limits of the policy.
+    Every team keeps a member whose role gives ``MANAGE_TEAM``, every project keeps someone to manage it, the
+    organization keeps an administrator, and links stay within the limits of the policy.
 
     Parameters
     ----------
@@ -25,7 +25,7 @@ class OrganizationRules:
         self._policy: OrganizationPolicy = policy
 
     def ensure_leader_remains(self, records: OrganizationRecords, team_id: str, account_id: str) -> None:
-        """Refuse to take away the last leader of a team.
+        """Refuse to take away the last member of a team whose role gives ``MANAGE_TEAM``.
 
         Parameters
         ----------
@@ -44,7 +44,7 @@ class OrganizationRules:
         leaders: list[str] = [
             membership.account_id
             for membership in records.list_team_memberships(team_id)
-            if membership.role is TeamRole.LEADER
+            if self._policy.access_model.is_leading_role(membership.role)
         ]
         if leaders == [account_id]:
             raise OrganizationError(OrganizationErrorCode.LAST_TEAM_LEADER)
@@ -80,7 +80,7 @@ class OrganizationRules:
         if managers:
             return
         for link in records.list_links_of_project(project_id):
-            if link.access is ProjectPermission.MANAGE and link.team_id not in without_teams:
+            if self._policy.access_model.is_managing_access(link.access) and link.team_id not in without_teams:
                 return
         raise OrganizationError(OrganizationErrorCode.LAST_PROJECT_MANAGER)
 
@@ -107,7 +107,7 @@ class OrganizationRules:
         records: OrganizationRecords,
         team_id: str,
         project_id: str,
-        access: ProjectPermission,
+        access: str,
         existing: TeamProjectLink | None,
     ) -> None:
         """Refuse a link the limits of the policy do not leave room for.
@@ -120,8 +120,8 @@ class OrganizationRules:
             Identifier of the team.
         project_id : str
             Identifier of the project.
-        access : ProjectPermission
-            Access the link would give.
+        access : str
+            Link access the link would give.
         existing : TeamProjectLink | None
             Link already between them, if any.
 
@@ -139,8 +139,11 @@ class OrganizationRules:
             if max_projects is not None and len(records.list_links_of_teams([team_id])) >= max_projects:
                 raise OrganizationError(OrganizationErrorCode.LINK_LIMIT_REACHED)
         max_managing: int | None = self._policy.max_managing_teams_per_project
-        is_new_manager: bool = existing is None or existing.access is not ProjectPermission.MANAGE
-        if access is ProjectPermission.MANAGE and is_new_manager and max_managing is not None:
-            managing: int = sum(1 for link in project_links if link.access is ProjectPermission.MANAGE)
+        is_managing: bool = self._policy.access_model.is_managing_access(access)
+        is_new_manager: bool = existing is None or not self._policy.access_model.is_managing_access(existing.access)
+        if is_managing and is_new_manager and max_managing is not None:
+            managing: int = sum(
+                1 for link in project_links if self._policy.access_model.is_managing_access(link.access)
+            )
             if managing >= max_managing:
                 raise OrganizationError(OrganizationErrorCode.LINK_LIMIT_REACHED)

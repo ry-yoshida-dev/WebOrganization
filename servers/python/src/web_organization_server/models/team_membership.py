@@ -2,8 +2,6 @@
 
 from dataclasses import dataclass
 
-from .team_role import TeamRole
-
 
 @dataclass(frozen=True)
 class TeamMembership:
@@ -15,10 +13,10 @@ class TeamMembership:
         Identifier of the team.
     account_id : str
         Account of the member.
-    role : TeamRole
-        Part the member plays in the team.
+    role : str
+        Name of the team role the member plays, as the access model defines it.
     """
 
     team_id: str
     account_id: str
-    role: TeamRole
+    role: str

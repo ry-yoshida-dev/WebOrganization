@@ -2,12 +2,10 @@
 
 from pydantic import BaseModel, ConfigDict
 
-from ..models import ProjectPermission
-
 
 class LinkAccessRequest(BaseModel):
-    """Request body: the access a link gives the team."""
+    """Request body: the name of the link access a link gives the team."""
 
     model_config = ConfigDict(extra="forbid")
 
-    access: ProjectPermission
+    access: str

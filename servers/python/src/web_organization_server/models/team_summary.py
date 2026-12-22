@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 
 from .team import Team
-from .team_role import TeamRole
 
 
 @dataclass(frozen=True)
@@ -14,9 +13,9 @@ class TeamSummary:
     ----------
     team : Team
         The team.
-    role : TeamRole | None
-        Part the member plays in it, or None when not in it.
+    role : str | None
+        Name of the team role the member plays in it, or None when not in it.
     """
 
     team: Team
-    role: TeamRole | None
+    role: str | None

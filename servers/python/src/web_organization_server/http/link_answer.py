@@ -4,7 +4,7 @@ from typing import Self
 
 from pydantic import BaseModel
 
-from ..models import ProjectPermission, TeamProjectLink
+from ..models import TeamProjectLink
 
 
 class LinkAnswer(BaseModel):
@@ -14,7 +14,7 @@ class LinkAnswer(BaseModel):
     team_name: str
     project_id: str
     project_name: str
-    access: ProjectPermission
+    access: str
 
     @classmethod
     def of(cls, link: TeamProjectLink, team_name: str, project_name: str) -> Self:

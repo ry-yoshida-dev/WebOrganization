@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 
 from .project import Project
-from .project_permission import ProjectPermission
 
 
 @dataclass(frozen=True)
@@ -14,9 +13,9 @@ class ProjectSummary:
     ----------
     project : Project
         The project.
-    permission : ProjectPermission | None
-        What the member may do, or None when the list shows every project and the member may do nothing.
+    capabilities : frozenset[str]
+        Capabilities the member holds on it, empty when the list shows every project and the member may do nothing.
     """
 
     project: Project
-    permission: ProjectPermission | None
+    capabilities: frozenset[str]

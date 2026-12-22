@@ -143,7 +143,7 @@ class OrganizationRoutes:
         return MeAnswer(
             member=MemberAnswer.of(member),
             teams=[TeamAnswer.of_summary(summary) for summary in teams if summary.role is not None],
-            projects=[ProjectAnswer.of_summary(summary) for summary in projects if summary.permission is not None],
+            projects=[ProjectAnswer.of_summary(summary) for summary in projects if summary.capabilities],
         )
 
     def _join(self, request: Request, body: JoinRequest) -> MemberAnswer:

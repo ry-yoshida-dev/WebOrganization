@@ -5,7 +5,7 @@ from conftest import account_from_header
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from web_organization_server import MemberRole, OrganizationPolicy, ProjectAccess, ProjectPermission, WebOrganization
+from web_organization_server import MemberRole, OrganizationPolicy, ProjectAccess, WebOrganization
 
 
 @pytest.fixture
@@ -19,11 +19,11 @@ def organization() -> WebOrganization:
 def client(organization: WebOrganization) -> TestClient:
     app = FastAPI()
     organization.install(app)
-    edit = organization.require_project_permission(ProjectPermission.EDIT)
+    edit = organization.require_capability("project.edit")
 
     @app.put("/files/{project_id}")
     def save_file(access: Annotated[ProjectAccess, Depends(edit)]) -> str:  # pyright: ignore[reportUnusedFunction]
-        return access.permission.value
+        return ",".join(sorted(access.capabilities))
 
     return TestClient(app)
 
@@ -56,7 +56,7 @@ def test_a_team_joins_a_project_by_mutual_consent(client: TestClient) -> None:
     team = client.post(f"{prefix}/teams", json={"name": "Design"}, headers=as_account("alice")).json()
     assert team["role"] == "leader"
     project = client.post(f"{prefix}/projects", json={"name": "Site"}, headers=as_account("bob")).json()
-    assert project["permission"] == "manage"
+    assert project["capabilities"] == ["project.edit", "project.manage", "project.view"]
     link_path = f"{prefix}/projects/{project['project_id']}/teams/{team['team_id']}"
 
     asked = client.put(link_path, json={"access": "edit"}, headers=as_account("alice"))
@@ -68,9 +68,13 @@ def test_a_team_joins_a_project_by_mutual_consent(client: TestClient) -> None:
 
     accepted = client.put(link_path, json={"access": "edit"}, headers=as_account("bob"))
     assert accepted.json() == {"state": "active"}
-    assert client.put(f"/files/{project['project_id']}", headers=as_account("alice")).json() == "edit"
+    assert (
+        client.put(f"/files/{project['project_id']}", headers=as_account("alice")).json() == "project.edit,project.view"
+    )
     me = client.get(f"{prefix}/me", headers=as_account("alice")).json()
-    assert me["projects"] == [{"project_id": project["project_id"], "name": "Site", "permission": "edit"}]
+    assert me["projects"] == [
+        {"project_id": project["project_id"], "name": "Site", "capabilities": ["project.edit", "project.view"]}
+    ]
 
     assert client.delete(link_path, headers=as_account("alice")).status_code == 204
     assert client.put(f"/files/{project['project_id']}", headers=as_account("alice")).status_code == 404

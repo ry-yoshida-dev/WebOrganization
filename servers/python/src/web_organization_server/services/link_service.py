@@ -1,6 +1,6 @@
 """Links between teams and projects, made as the policy says."""
 
-from ..models import LinkRequest, LinkSide, LinkState, Member, ProjectPermission, TeamProjectLink
+from ..models import LinkRequest, LinkSide, LinkState, Member, TeamProjectLink
 from ..organization_error import OrganizationError
 from ..organization_error_code import OrganizationErrorCode
 from ..organization_policy import OrganizationPolicy
@@ -37,7 +37,7 @@ class LinkService:
         self._access: AccessControl = access
         self._rules: OrganizationRules = rules
 
-    def propose(self, actor_id: str, team_id: str, project_id: str, access: ProjectPermission) -> LinkState:
+    def propose(self, actor_id: str, team_id: str, project_id: str, access: str) -> LinkState:
         """Propose a link with some access, or consent to the one the other side proposed.
 
         Parameters
@@ -48,8 +48,8 @@ class LinkService:
             Identifier of the team.
         project_id : str
             Identifier of the project.
-        access : ProjectPermission
-            Access the link gives the team.
+        access : str
+            Name of the link access the link gives the team.
 
         Returns
         -------
@@ -59,18 +59,21 @@ class LinkService:
         Raises
         ------
         OrganizationError
-            ``TEAM_NOT_FOUND`` or ``PROJECT_NOT_FOUND`` for an unknown team or project, ``FORBIDDEN`` when the actor
-            answers for neither side, ``LINK_SIDE_NOT_ALLOWED`` when the policy keeps the actor's side from
+            ``UNKNOWN_LINK_ACCESS`` for an access the access model does not define, ``TEAM_NOT_FOUND`` or
+            ``PROJECT_NOT_FOUND`` for an unknown team or project, ``FORBIDDEN`` when the actor answers for neither
+            side, ``LINK_SIDE_NOT_ALLOWED`` when the policy keeps the actor's side from
             proposing, ``LINK_LIMIT_REACHED`` when a limit would be passed, and ``LAST_PROJECT_MANAGER`` when taking
-            ``MANAGE`` away would leave the project with nobody to manage it.
+            ``MANAGE_PROJECT`` away would leave the project with nobody to manage it.
         """
+        if not self._policy.access_model.is_link_access(access):
+            raise OrganizationError(OrganizationErrorCode.UNKNOWN_LINK_ACCESS)
         with self._store.transaction() as records:
             sides: frozenset[LinkSide] = self._require_sides(records, actor_id, team_id, project_id)
             existing: TeamProjectLink | None = records.find_link(team_id, project_id)
-            if existing is not None and existing.access is access:
+            if existing is not None and existing.access == access:
                 return LinkState.ACTIVE
             request: LinkRequest | None = records.find_link_request(team_id, project_id)
-            if request is not None and request.access is access:
+            if request is not None and request.access == access:
                 request = LinkRequest(
                     team_id, project_id, access, request.requested_by, request.consented_sides | sides
                 )
@@ -82,7 +85,12 @@ class LinkService:
             if not self._policy.consenting_sides <= request.consented_sides:
                 records.save_link_request(request)
                 return LinkState.PENDING
-            if existing is not None and existing.access is ProjectPermission.MANAGE:
+            is_losing_management: bool = (
+                existing is not None
+                and self._policy.access_model.is_managing_access(existing.access)
+                and not self._policy.access_model.is_managing_access(access)
+            )
+            if is_losing_management:
                 self._rules.ensure_manager_remains(records, project_id, without_teams=[team_id])
             records.save_link(TeamProjectLink(team_id, project_id, access))
             records.delete_link_request(team_id, project_id)
@@ -103,7 +111,7 @@ class LinkService:
             link: TeamProjectLink | None = records.find_link(team_id, project_id)
             if link is None:
                 raise OrganizationError(OrganizationErrorCode.LINK_NOT_FOUND)
-            if link.access is ProjectPermission.MANAGE:
+            if self._policy.access_model.is_managing_access(link.access):
                 self._rules.ensure_manager_remains(records, project_id, without_teams=[team_id])
             records.delete_link(team_id, project_id)
             records.delete_link_request(team_id, project_id)

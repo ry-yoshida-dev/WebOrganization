@@ -9,11 +9,9 @@ from ..models import (
     Member,
     MemberRole,
     Project,
-    ProjectPermission,
     Team,
     TeamMembership,
     TeamProjectLink,
-    TeamRole,
 )
 from .organization_records import OrganizationRecords
 
@@ -128,7 +126,7 @@ class SqliteOrganizationRecords(OrganizationRecords):
         self._connection.execute(
             "INSERT INTO team_memberships (team_id, account_id, role) VALUES (?, ?, ?) "
             + "ON CONFLICT (team_id, account_id) DO UPDATE SET role = excluded.role",
-            (membership.team_id, membership.account_id, membership.role.value),
+            (membership.team_id, membership.account_id, membership.role),
         )
 
     def delete_team_membership(self, team_id: str, account_id: str) -> None:
@@ -196,6 +194,11 @@ class SqliteOrganizationRecords(OrganizationRecords):
             "DELETE FROM project_managers WHERE project_id = ? AND account_id = ?", (project_id, account_id)
         )
 
+    def list_team_roles_in_use(self) -> set[str]:
+        """List the names of the team roles some member plays."""
+        rows: list[_Row] = self._connection.execute("SELECT DISTINCT role FROM team_memberships").fetchall()
+        return {row[0] for row in rows}
+
     def find_link(self, team_id: str, project_id: str) -> TeamProjectLink | None:
         """Find the link between a team and a project."""
         row: _Row | None = self._connection.execute(
@@ -226,7 +229,7 @@ class SqliteOrganizationRecords(OrganizationRecords):
         self._connection.execute(
             "INSERT INTO team_project_links (team_id, project_id, access) VALUES (?, ?, ?) "
             + "ON CONFLICT (team_id, project_id) DO UPDATE SET access = excluded.access",
-            (link.team_id, link.project_id, link.access.value),
+            (link.team_id, link.project_id, link.access),
         )
 
     def delete_link(self, team_id: str, project_id: str) -> None:
@@ -234,6 +237,13 @@ class SqliteOrganizationRecords(OrganizationRecords):
         self._connection.execute(
             "DELETE FROM team_project_links WHERE team_id = ? AND project_id = ?", (team_id, project_id)
         )
+
+    def list_link_accesses_in_use(self) -> set[str]:
+        """List the names of the link accesses some link gives or some request asks for."""
+        rows: list[_Row] = self._connection.execute(
+            "SELECT access FROM team_project_links UNION SELECT access FROM link_requests"
+        ).fetchall()
+        return {row[0] for row in rows}
 
     def find_link_request(self, team_id: str, project_id: str) -> LinkRequest | None:
         """Find the request waiting between a team and a project."""
@@ -273,7 +283,7 @@ class SqliteOrganizationRecords(OrganizationRecords):
             (
                 request.team_id,
                 request.project_id,
-                request.access.value,
+                request.access,
                 request.requested_by,
                 int(LinkSide.PROJECT in request.consented_sides),
                 int(LinkSide.TEAM in request.consented_sides),
@@ -298,11 +308,11 @@ class SqliteOrganizationRecords(OrganizationRecords):
 
     @staticmethod
     def _membership(row: _Row) -> TeamMembership:
-        return TeamMembership(row[0], row[1], TeamRole(row[2]))
+        return TeamMembership(row[0], row[1], row[2])
 
     @staticmethod
     def _link(row: _Row) -> TeamProjectLink:
-        return TeamProjectLink(row[0], row[1], ProjectPermission(row[2]))
+        return TeamProjectLink(row[0], row[1], row[2])
 
     @staticmethod
     def _request(row: tuple[str, str, str, str, int, int]) -> LinkRequest:
@@ -311,4 +321,4 @@ class SqliteOrganizationRecords(OrganizationRecords):
             sides.add(LinkSide.PROJECT)
         if row[5]:
             sides.add(LinkSide.TEAM)
-        return LinkRequest(row[0], row[1], ProjectPermission(row[2]), row[3], frozenset(sides))
+        return LinkRequest(row[0], row[1], row[2], row[3], frozenset(sides))

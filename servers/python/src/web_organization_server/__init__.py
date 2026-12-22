@@ -1,21 +1,21 @@
 """Members, teams and projects of an organization sharing files, for FastAPI applications."""
 
+from .access_model import AccessModel
 from .models import (
     LinkRequest,
     LinkSide,
     LinkState,
     Member,
     MemberRole,
+    OrganizationCapability,
     Project,
     ProjectAccess,
     ProjectDetail,
-    ProjectPermission,
     ProjectSummary,
     Team,
     TeamDetail,
     TeamMembership,
     TeamProjectLink,
-    TeamRole,
     TeamSummary,
 )
 from .organization_error import OrganizationError
@@ -26,6 +26,7 @@ from .storage import OrganizationRecords, OrganizationStore, SqliteOrganizationS
 from .web_organization import WebOrganization
 
 __all__ = [
+    "AccessModel",
     "LinkRequest",
     "LinkService",
     "LinkSide",
@@ -33,6 +34,7 @@ __all__ = [
     "Member",
     "MemberRole",
     "MemberService",
+    "OrganizationCapability",
     "OrganizationError",
     "OrganizationErrorCode",
     "OrganizationPolicy",
@@ -41,7 +43,6 @@ __all__ = [
     "Project",
     "ProjectAccess",
     "ProjectDetail",
-    "ProjectPermission",
     "ProjectService",
     "ProjectSummary",
     "SqliteOrganizationStore",
@@ -49,7 +50,6 @@ __all__ = [
     "TeamDetail",
     "TeamMembership",
     "TeamProjectLink",
-    "TeamRole",
     "TeamService",
     "TeamSummary",
     "WebOrganization",

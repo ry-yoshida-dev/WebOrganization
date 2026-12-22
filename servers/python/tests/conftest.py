@@ -31,3 +31,17 @@ def make_organization() -> OrganizationFactory:
 @pytest.fixture
 def organization() -> WebOrganization:
     return build_organization(OrganizationPolicy())
+
+
+LEADER = "leader"
+EDITOR = "editor"
+VIEWER = "viewer"
+VIEW = "view"
+EDIT = "edit"
+MANAGE = "manage"
+NOTHING: frozenset[str] = frozenset()
+PROJECT_VIEW = "project.view"
+PROJECT_EDIT = "project.edit"
+CAN_VIEW = frozenset({PROJECT_VIEW})
+CAN_EDIT = frozenset({PROJECT_VIEW, PROJECT_EDIT})
+CAN_MANAGE = frozenset({PROJECT_VIEW, PROJECT_EDIT, "project.manage"})

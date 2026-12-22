@@ -4,7 +4,7 @@ from typing import Self
 
 from pydantic import BaseModel
 
-from ..models import LinkRequest, LinkSide, ProjectPermission
+from ..models import LinkRequest, LinkSide
 
 
 class LinkRequestAnswer(BaseModel):
@@ -14,7 +14,7 @@ class LinkRequestAnswer(BaseModel):
     team_name: str
     project_id: str
     project_name: str
-    access: ProjectPermission
+    access: str
     requested_by: str
     consented_sides: list[LinkSide]
 

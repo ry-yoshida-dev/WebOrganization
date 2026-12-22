@@ -2,8 +2,6 @@
 
 from dataclasses import dataclass
 
-from .project_permission import ProjectPermission
-
 
 @dataclass(frozen=True)
 class ProjectAccess:
@@ -15,10 +13,10 @@ class ProjectAccess:
         Account of the member.
     project_id : str
         Identifier of the project.
-    permission : ProjectPermission
-        What the member may do.
+    capabilities : frozenset[str]
+        Capabilities the member holds on the project, never empty.
     """
 
     account_id: str
     project_id: str
-    permission: ProjectPermission
+    capabilities: frozenset[str]

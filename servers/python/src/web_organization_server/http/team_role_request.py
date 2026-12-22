@@ -2,12 +2,10 @@
 
 from pydantic import BaseModel, ConfigDict
 
-from ..models import TeamRole
-
 
 class TeamRoleRequest(BaseModel):
-    """Request body: the role of a member in a team."""
+    """Request body: the name of the team role a member plays."""
 
     model_config = ConfigDict(extra="forbid")
 
-    role: TeamRole
+    role: str
