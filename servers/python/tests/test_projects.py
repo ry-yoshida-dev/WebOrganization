@@ -136,3 +136,41 @@ def test_renaming_and_deleting(organization: WebOrganization) -> None:
     assert organization.projects.capabilities_of("alice", project_id) == NOTHING
     with refused(OrganizationErrorCode.PROJECT_NOT_FOUND):
         organization.projects.get("alice", project_id)
+
+
+def test_the_application_enrolls_a_project_under_its_own_identifier(organization: WebOrganization) -> None:
+    project = organization.projects.enroll("kept-1", "Site", "alice")
+    assert project.project_id == "kept-1"
+    assert organization.projects.exists("kept-1")
+    assert not organization.projects.exists("kept-2")
+    assert organization.projects.capabilities_of("alice", "kept-1") == CAN_MANAGE
+    assert organization.projects.capabilities_of("bob", "kept-1") == NOTHING
+
+
+def test_enrolling_refuses_a_taken_identifier_and_an_unknown_manager(organization: WebOrganization) -> None:
+    organization.projects.enroll("kept-1", "Site", "alice")
+    with refused(OrganizationErrorCode.PROJECT_EXISTS):
+        organization.projects.enroll("kept-1", "Other", "bob")
+    with refused(OrganizationErrorCode.MEMBER_NOT_FOUND):
+        organization.projects.enroll("kept-2", "Site", "stranger")
+    assert not organization.projects.exists("kept-2")
+    with refused(OrganizationErrorCode.INVALID_NAME):
+        organization.projects.enroll("kept-2", "   ", "alice")
+    assert not organization.projects.exists("kept-2")
+    with pytest.raises(ValueError):
+        organization.projects.enroll("", "Site", "alice")
+
+
+def test_enrolling_ignores_the_owner_team_requirement(make_organization: OrganizationFactory) -> None:
+    organization = make_organization(OrganizationPolicy(is_owner_team_required=True))
+    organization.projects.enroll("kept-1", "Site", "alice")
+    assert organization.projects.capabilities_of("alice", "kept-1") == CAN_MANAGE
+
+
+def test_the_application_finds_the_projects_an_account_holds(organization: WebOrganization) -> None:
+    organization.projects.enroll("kept-1", "Site", "alice")
+    organization.projects.enroll("kept-2", "Depot", "bob")
+    organization.projects.set_member("bob", "kept-2", "alice", VIEWER)
+    assert organization.projects.find_held_projects("alice") == {"kept-1": CAN_MANAGE, "kept-2": CAN_VIEW}
+    assert organization.projects.find_held_projects("carol") == {}
+    assert organization.projects.find_held_projects("stranger") == {}

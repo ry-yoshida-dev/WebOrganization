@@ -143,6 +143,7 @@ def test_auditors_see_every_project_without_managing_the_organization(organizati
     project_id = organization.projects.create("alice", "Site").project.project_id
     assert organization.projects.capabilities_of("audrey", project_id) == FILES | PROJECT
     assert [summary.project.project_id for summary in organization.projects.list("audrey")] == [project_id]
+    assert organization.projects.find_held_projects("audrey") == {project_id: FILES | PROJECT}
     with refused(OrganizationErrorCode.FORBIDDEN):
         organization.members.add("audrey", "eve", "Eve", "guest")
     with refused(OrganizationErrorCode.FORBIDDEN):

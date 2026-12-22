@@ -107,6 +107,64 @@ class ProjectService:
                 records.save_link(TeamProjectLink(owner_team_id, project.project_id, owner_access))
             return ProjectSummary(project, self._access.project_capabilities(records, actor, project.project_id))
 
+    def enroll(self, project_id: str, name: str, manager_id: str) -> Project:
+        """Keep a project on behalf of the application, under its own identifier, without asking who acts.
+
+        The way to bring in projects the application kept before, and those it creates itself after checking that
+        the member asking holds ``CREATE_PROJECTS``, so that both name the project alike. The manager plays the
+        access model's ``project_creator_role``. The policy's owner team requirement does not apply, since no team
+        owns the project.
+
+        Parameters
+        ----------
+        project_id : str
+            Identifier the application names the project by.
+        name : str
+            Name of the project.
+        manager_id : str
+            Account of the member managing it.
+
+        Returns
+        -------
+        Project
+            The project kept.
+
+        Raises
+        ------
+        ValueError
+            If ``project_id`` is empty.
+        OrganizationError
+            ``INVALID_NAME`` for an unusable name, ``MEMBER_NOT_FOUND`` when the manager has not joined, and
+            ``PROJECT_EXISTS`` when a project has the identifier already.
+        """
+        if not project_id:
+            raise ValueError("project_id must not be empty")
+        project: Project = Project(project_id, self._names.normalize(name))
+        role: str = self._policy.access_model.project_creator_role
+        with self._store.transaction() as records:
+            self._access.require_other_member(records, manager_id)
+            if records.find_project(project_id) is not None:
+                raise OrganizationError(OrganizationErrorCode.PROJECT_EXISTS)
+            records.save_project(project)
+            records.save_project_membership(ProjectMembership(project_id, manager_id, role))
+        return project
+
+    def exists(self, project_id: str) -> bool:
+        """Tell whether a project exists, for the application bringing in its own projects.
+
+        Parameters
+        ----------
+        project_id : str
+            Identifier of the project.
+
+        Returns
+        -------
+        bool
+            Whether the organization has a project of the identifier.
+        """
+        with self._store.transaction() as records:
+            return records.find_project(project_id) is not None
+
     def list(self, actor_id: str) -> list[ProjectSummary]:
         """List the projects the actor may use, by name, or every project when the policy opens the list.
 
@@ -267,6 +325,25 @@ class ProjectService:
             if member is None or records.find_project(project_id) is None:
                 return frozenset()
             return self._access.project_capabilities(records, member, project_id)
+
+    def find_held_projects(self, account_id: str) -> dict[str, frozenset[str]]:
+        """Find every project an account may use, for the application's own lists.
+
+        Parameters
+        ----------
+        account_id : str
+            Account asking.
+
+        Returns
+        -------
+        dict[str, frozenset[str]]
+            The capabilities, never empty, by project; empty when the account has not joined.
+        """
+        with self._store.transaction() as records:
+            member: Member | None = records.find_member(account_id)
+            if member is None:
+                return {}
+            return self._access.projects_capabilities(records, member)
 
     def require_access(self, account_id: str, project_id: str, needed: str) -> ProjectAccess:
         """Refuse an account that does not hold a capability on a project.

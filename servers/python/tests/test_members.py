@@ -1,3 +1,4 @@
+import pytest
 from conftest import ADMINISTRATOR, CAN_MANAGE, LEADER, MANAGER, MEMBER, OrganizationFactory
 from refusal import refused
 
@@ -97,3 +98,19 @@ def test_the_application_assigns_roles(organization: WebOrganization) -> None:
         organization.members.assign("admin", "Admin", MEMBER)
     with refused(OrganizationErrorCode.UNKNOWN_ORGANIZATION_ROLE):
         organization.members.assign("bob", "Bob", "owner")
+
+
+def test_the_application_admits_an_account_only_once(organization: WebOrganization) -> None:
+    admitted = organization.members.admit("eve", "Eve")
+    assert (admitted.display_name, admitted.role) == ("Eve", MEMBER)
+    assert organization.members.admit("eve", "Someone").display_name == "Eve"
+    assert organization.members.admit("admin", "Someone").role == ADMINISTRATOR
+
+
+def test_admitting_checks_the_account_and_the_name(organization: WebOrganization) -> None:
+    with pytest.raises(ValueError):
+        organization.members.admit("", "Eve")
+    with refused(OrganizationErrorCode.INVALID_NAME):
+        organization.members.admit("eve", "   ")
+    with refused(OrganizationErrorCode.INVALID_NAME):
+        organization.members.admit("alice", "   ")

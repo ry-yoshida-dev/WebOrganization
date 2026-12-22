@@ -83,7 +83,7 @@ class MemberService:
         account_id : str
             Account of the person.
         display_name : str
-            Name shown to the other members, when the account joins now.
+            Name shown to the other members, when the account joins now. Checked even when it has joined before.
         role : str
             Name of the organization role the member plays from now on.
 
@@ -111,6 +111,41 @@ class MemberService:
             assigned: Member = Member(account_id, present.display_name, role)
             records.save_member(assigned)
             return assigned
+
+    def admit(self, account_id: str, display_name: str) -> Member:
+        """Add an account in the default organization role on behalf of the application, unless it has joined.
+
+        The way to give people a place in projects the application keeps for them, whatever the policy says of
+        joining. A member who has joined keeps their name and role, though the name given is still checked.
+
+        Parameters
+        ----------
+        account_id : str
+            Account of the person.
+        display_name : str
+            Name shown to the other members, when the account joins now. Checked even when it has joined before.
+
+        Returns
+        -------
+        Member
+            The member, as added now or as joined before.
+
+        Raises
+        ------
+        ValueError
+            If ``account_id`` is empty.
+        OrganizationError
+            ``INVALID_NAME`` for an unusable name.
+        """
+        joining: Member = self._new_member(
+            account_id, display_name, self._policy.access_model.default_organization_role
+        )
+        with self._store.transaction() as records:
+            present: Member | None = records.find_member(account_id)
+            if present is not None:
+                return present
+            records.save_member(joining)
+            return joining
 
     def join(self, account_id: str, display_name: str) -> Member:
         """Join the organization in the default organization role, when the policy lets anyone signed in do so.

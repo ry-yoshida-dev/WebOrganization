@@ -103,6 +103,13 @@ Here `people` add and remove members but cannot make anyone an owner, auditors s
 the organization, recruiters fill a team without renaming it or linking it, coordinators run a project without
 deleting its files, and guests are given a project to read without joining a team.
 
+For projects the application keeps itself:
+
+- `members.admit` adds an account in the default role unless it has joined.
+- `projects.enroll` keeps a project under the application's own identifier, managed by a member.
+- `projects.exists` tells whether a project has been brought in.
+- `projects.find_held_projects` tells what an account may do with each project, for the application's own lists.
+
 `AccessModel.default()`, used when none is given, declares `project.view` and `project.edit`, with the
 `administrator` and `member` organization roles, `leader`, `editor` and `viewer` team roles, `view`, `edit` and
 `manage` links, and `manager`, `editor` and `viewer` project roles.

@@ -21,6 +21,7 @@ class OrganizationErrorCode(Enum):
     UNKNOWN_PROJECT_ROLE = "unknown_project_role"
     OWNER_TEAM_REQUIRED = "owner_team_required"
     MEMBER_EXISTS = "member_exists"
+    PROJECT_EXISTS = "project_exists"
     LAST_ADMINISTRATOR = "last_administrator"
     LAST_TEAM_LEADER = "last_team_leader"
     LAST_PROJECT_MANAGER = "last_project_manager"
@@ -46,6 +47,7 @@ class OrganizationErrorCode(Enum):
                 return 404
             case (
                 OrganizationErrorCode.MEMBER_EXISTS
+                | OrganizationErrorCode.PROJECT_EXISTS
                 | OrganizationErrorCode.LAST_ADMINISTRATOR
                 | OrganizationErrorCode.LAST_TEAM_LEADER
                 | OrganizationErrorCode.LAST_PROJECT_MANAGER
