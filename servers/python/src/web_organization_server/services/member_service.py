@@ -7,7 +7,7 @@ from ..organization_error_code import OrganizationErrorCode
 from ..organization_policy import OrganizationPolicy
 from ..storage import OrganizationRecords, OrganizationStore
 from .access_control import AccessControl
-from .name_rule import NameRule
+from .name_normalizer import NameNormalizer
 from .organization_rules import OrganizationRules
 
 
@@ -24,7 +24,7 @@ class MemberService:
         Who may do what.
     rules : OrganizationRules
         Rules every change must keep.
-    names : NameRule
+    names : NameNormalizer
         Checking of names.
     """
 
@@ -34,13 +34,13 @@ class MemberService:
         policy: OrganizationPolicy,
         access: AccessControl,
         rules: OrganizationRules,
-        names: NameRule,
+        names: NameNormalizer,
     ) -> None:
         self._store: OrganizationStore = store
         self._policy: OrganizationPolicy = policy
         self._access: AccessControl = access
         self._rules: OrganizationRules = rules
-        self._names: NameRule = names
+        self._names: NameNormalizer = names
 
     def enroll(self, account_id: str, display_name: str, role: str) -> Member:
         """Add a member on behalf of the application, without asking who acts; the way to add the first administrator.
