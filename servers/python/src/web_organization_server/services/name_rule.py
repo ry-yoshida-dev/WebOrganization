@@ -1,7 +1,14 @@
 """Checking of the names members give."""
 
+import unicodedata
+from typing import Final
+
 from ..organization_error import OrganizationError
 from ..organization_error_code import OrganizationErrorCode
+
+# Control characters, surrogates, and line and paragraph separators. `str.isprintable` would refuse every space
+# but the ASCII one too, such as the full-width space of Japanese input.
+REFUSED_CATEGORIES: Final[frozenset[str]] = frozenset({"Cc", "Cs", "Zl", "Zp"})
 
 
 class NameRule:
@@ -39,9 +46,14 @@ class NameRule:
         Raises
         ------
         OrganizationError
-            ``INVALID_NAME`` when it is empty, too long, or holds control characters.
+            ``INVALID_NAME`` when it is empty, too long, or holds control characters, line or paragraph separators, or
+            surrogates.
         """
         trimmed: str = name.strip()
-        if not trimmed or len(trimmed) > self._max_length or not trimmed.isprintable():
+        if not trimmed or len(trimmed) > self._max_length or self._holds_refused_character(trimmed):
             raise OrganizationError(OrganizationErrorCode.INVALID_NAME)
         return trimmed
+
+    @staticmethod
+    def _holds_refused_character(name: str) -> bool:
+        return any(unicodedata.category(character) in REFUSED_CATEGORIES for character in name)
