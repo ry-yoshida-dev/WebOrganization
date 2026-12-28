@@ -2,7 +2,7 @@ import pytest
 from refusal import refused
 
 from web_organization_server import OrganizationErrorCode, WebOrganization
-from web_organization_server.services import NameRule
+from web_organization_server.services import NameNormalizer
 
 
 @pytest.mark.parametrize(
@@ -15,17 +15,17 @@ from web_organization_server.services import NameRule
     ],
 )
 def test_a_name_holds_any_space_within_a_line(name: str) -> None:
-    assert NameRule(100).normalize(name) == name
+    assert NameNormalizer(100).normalize(name) == name
 
 
 def test_the_spaces_around_a_name_are_trimmed() -> None:
-    assert NameRule(100).normalize("\u3000調布市\u3000") == "調布市"
+    assert NameNormalizer(100).normalize("\u3000調布市\u3000") == "調布市"
 
 
 @pytest.mark.parametrize("character", ["\n", "\t", "\x00", "\x7f", "\x85", "\u2028", "\u2029", "\ud800"])
 def test_a_name_holds_no_control_character_line_break_or_surrogate(character: str) -> None:
     with refused(OrganizationErrorCode.INVALID_NAME):
-        NameRule(100).normalize(f"調布市{character}都市計画")
+        NameNormalizer(100).normalize(f"調布市{character}都市計画")
 
 
 def test_a_project_is_enrolled_and_renamed_with_a_full_width_space(organization: WebOrganization) -> None:
