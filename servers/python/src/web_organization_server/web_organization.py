@@ -16,7 +16,7 @@ from .services import (
     AccessControl,
     LinkService,
     MemberService,
-    NameRule,
+    NameNormalizer,
     OrganizationRules,
     ProjectService,
     TeamService,
@@ -64,7 +64,7 @@ class WebOrganization:
         self._check_store(store, policy)
         access: AccessControl = AccessControl(policy.access_model)
         rules: OrganizationRules = OrganizationRules(policy)
-        names: NameRule = NameRule(max_name_length)
+        names: NameNormalizer = NameNormalizer(max_name_length)
         self._account_id_of: Callable[[Request], str] = account_id_of
         self._project_capabilities: frozenset[str] = policy.access_model.all_project_capabilities
         self._organization_capabilities: frozenset[str] = policy.access_model.all_organization_capabilities

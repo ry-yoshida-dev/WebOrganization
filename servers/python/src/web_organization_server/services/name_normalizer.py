@@ -11,7 +11,7 @@ from ..organization_error_code import OrganizationErrorCode
 REFUSED_CATEGORIES: Final[frozenset[str]] = frozenset({"Cc", "Cs", "Zl", "Zp"})
 
 
-class NameRule:
+class NameNormalizer:
     """Checking of the names members give to themselves, teams and projects.
 
     Parameters
