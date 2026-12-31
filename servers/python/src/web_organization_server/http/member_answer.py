@@ -15,6 +15,6 @@ class MemberAnswer(BaseModel):
     role: str
 
     @classmethod
-    def of(cls, member: Member) -> Self:
+    def from_member(cls, member: Member) -> Self:
         """Describe a member."""
         return cls(account_id=member.account_id, display_name=member.display_name, role=member.role)

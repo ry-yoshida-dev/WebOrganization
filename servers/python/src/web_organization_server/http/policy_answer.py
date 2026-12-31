@@ -23,10 +23,10 @@ class PolicyAnswer(BaseModel):
     is_project_list_open: bool
 
     @classmethod
-    def of(cls, policy: OrganizationPolicy) -> Self:
+    def from_policy(cls, policy: OrganizationPolicy) -> Self:
         """Describe a policy."""
         return cls(
-            access_model=AccessModelAnswer.of(policy.access_model),
+            access_model=AccessModelAnswer.from_access_model(policy.access_model),
             proposing_sides=sorted(policy.proposing_sides, key=lambda side: side.value),
             consenting_sides=sorted(policy.consenting_sides, key=lambda side: side.value),
             max_teams_per_project=policy.max_teams_per_project,

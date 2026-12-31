@@ -15,11 +15,11 @@ class ProjectAnswer(BaseModel):
     capabilities: list[str]
 
     @classmethod
-    def of(cls, project: Project, capabilities: frozenset[str]) -> Self:
+    def from_project(cls, project: Project, capabilities: frozenset[str]) -> Self:
         """Describe a project."""
         return cls(project_id=project.project_id, name=project.name, capabilities=sorted(capabilities))
 
     @classmethod
-    def of_summary(cls, summary: ProjectSummary) -> Self:
+    def from_summary(cls, summary: ProjectSummary) -> Self:
         """Describe a project in a list."""
-        return cls.of(summary.project, summary.capabilities)
+        return cls.from_project(summary.project, summary.capabilities)

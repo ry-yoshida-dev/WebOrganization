@@ -20,7 +20,7 @@ class TeamDetailAnswer(BaseModel):
     requests: list[LinkRequestAnswer]
 
     @classmethod
-    def of(cls, detail: TeamDetail) -> Self:
+    def from_detail(cls, detail: TeamDetail) -> Self:
         """Describe a team."""
         team_name: str = detail.team.name
         return cls(
@@ -34,9 +34,11 @@ class TeamDetailAnswer(BaseModel):
                 )
                 for membership in detail.memberships
             ],
-            links=[LinkAnswer.of(link, team_name, detail.projects[link.project_id].name) for link in detail.links],
+            links=[
+                LinkAnswer.from_link(link, team_name, detail.projects[link.project_id].name) for link in detail.links
+            ],
             requests=[
-                LinkRequestAnswer.of(request, team_name, detail.projects[request.project_id].name)
+                LinkRequestAnswer.from_link_request(request, team_name, detail.projects[request.project_id].name)
                 for request in detail.requests
             ],
         )
