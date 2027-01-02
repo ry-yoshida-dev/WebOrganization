@@ -56,7 +56,7 @@ class OrganizationRoutes:
         links: LinkService,
     ) -> None:
         self._prefix: str = prefix
-        self._policy_answer: PolicyAnswer = PolicyAnswer.of(policy)
+        self._policy_answer: PolicyAnswer = PolicyAnswer.from_policy(policy)
         self._account_id_of: Callable[[Request], str] = account_id_of
         self._members: MemberService = members
         self._teams: TeamService = teams
@@ -147,40 +147,40 @@ class OrganizationRoutes:
         teams: list[TeamSummary] = self._teams.list(account_id)
         projects: list[ProjectSummary] = self._projects.list(account_id)
         return MeAnswer(
-            member=MemberAnswer.of(member),
+            member=MemberAnswer.from_member(member),
             capabilities=sorted(self._members.capabilities_of(account_id)),
-            teams=[TeamAnswer.of_summary(summary) for summary in teams if summary.role is not None],
-            projects=[ProjectAnswer.of_summary(summary) for summary in projects if summary.capabilities],
+            teams=[TeamAnswer.from_summary(summary) for summary in teams if summary.role is not None],
+            projects=[ProjectAnswer.from_summary(summary) for summary in projects if summary.capabilities],
         )
 
     def _join(self, request: Request, body: JoinRequest) -> MemberAnswer:
-        return MemberAnswer.of(self._members.join(self._account_id_of(request), body.display_name))
+        return MemberAnswer.from_member(self._members.join(self._account_id_of(request), body.display_name))
 
     def _list_members(self, request: Request) -> list[MemberAnswer]:
-        return [MemberAnswer.of(member) for member in self._members.list(self._account_id_of(request))]
+        return [MemberAnswer.from_member(member) for member in self._members.list(self._account_id_of(request))]
 
     def _add_member(self, request: Request, body: MemberRequest) -> MemberAnswer:
         member: Member = self._members.add(self._account_id_of(request), body.account_id, body.display_name, body.role)
-        return MemberAnswer.of(member)
+        return MemberAnswer.from_member(member)
 
     def _update_member(self, request: Request, account_id: str, body: MemberChangeRequest) -> MemberAnswer:
         member: Member = self._members.update(self._account_id_of(request), account_id, body.display_name, body.role)
-        return MemberAnswer.of(member)
+        return MemberAnswer.from_member(member)
 
     def _remove_member(self, request: Request, account_id: str) -> None:
         self._members.remove(self._account_id_of(request), account_id)
 
     def _list_teams(self, request: Request) -> list[TeamAnswer]:
-        return [TeamAnswer.of_summary(summary) for summary in self._teams.list(self._account_id_of(request))]
+        return [TeamAnswer.from_summary(summary) for summary in self._teams.list(self._account_id_of(request))]
 
     def _create_team(self, request: Request, body: NameRequest) -> TeamAnswer:
-        return TeamAnswer.of_summary(self._teams.create(self._account_id_of(request), body.name))
+        return TeamAnswer.from_summary(self._teams.create(self._account_id_of(request), body.name))
 
     def _read_team(self, request: Request, team_id: str) -> TeamDetailAnswer:
-        return TeamDetailAnswer.of(self._teams.get(self._account_id_of(request), team_id))
+        return TeamDetailAnswer.from_detail(self._teams.get(self._account_id_of(request), team_id))
 
     def _rename_team(self, request: Request, team_id: str, body: NameRequest) -> TeamAnswer:
-        return TeamAnswer.of_summary(self._teams.rename(self._account_id_of(request), team_id, body.name))
+        return TeamAnswer.from_summary(self._teams.rename(self._account_id_of(request), team_id, body.name))
 
     def _delete_team(self, request: Request, team_id: str) -> None:
         self._teams.delete(self._account_id_of(request), team_id)
@@ -188,24 +188,24 @@ class OrganizationRoutes:
     def _set_team_member(self, request: Request, team_id: str, account_id: str, body: RoleRequest) -> TeamDetailAnswer:
         actor_id: str = self._account_id_of(request)
         self._teams.set_member(actor_id, team_id, account_id, body.role)
-        return TeamDetailAnswer.of(self._teams.get(actor_id, team_id))
+        return TeamDetailAnswer.from_detail(self._teams.get(actor_id, team_id))
 
     def _remove_team_member(self, request: Request, team_id: str, account_id: str) -> None:
         self._teams.remove_member(self._account_id_of(request), team_id, account_id)
 
     def _list_projects(self, request: Request) -> list[ProjectAnswer]:
-        return [ProjectAnswer.of_summary(summary) for summary in self._projects.list(self._account_id_of(request))]
+        return [ProjectAnswer.from_summary(summary) for summary in self._projects.list(self._account_id_of(request))]
 
     def _create_project(self, request: Request, body: ProjectRequest) -> ProjectAnswer:
-        return ProjectAnswer.of_summary(
+        return ProjectAnswer.from_summary(
             self._projects.create(self._account_id_of(request), body.name, body.owner_team_id)
         )
 
     def _read_project(self, request: Request, project_id: str) -> ProjectDetailAnswer:
-        return ProjectDetailAnswer.of(self._projects.get(self._account_id_of(request), project_id))
+        return ProjectDetailAnswer.from_detail(self._projects.get(self._account_id_of(request), project_id))
 
     def _rename_project(self, request: Request, project_id: str, body: NameRequest) -> ProjectAnswer:
-        return ProjectAnswer.of_summary(self._projects.rename(self._account_id_of(request), project_id, body.name))
+        return ProjectAnswer.from_summary(self._projects.rename(self._account_id_of(request), project_id, body.name))
 
     def _delete_project(self, request: Request, project_id: str) -> None:
         self._projects.delete(self._account_id_of(request), project_id)
@@ -215,7 +215,7 @@ class OrganizationRoutes:
     ) -> ProjectDetailAnswer:
         actor_id: str = self._account_id_of(request)
         self._projects.set_member(actor_id, project_id, account_id, body.role)
-        return ProjectDetailAnswer.of(self._projects.get(actor_id, project_id))
+        return ProjectDetailAnswer.from_detail(self._projects.get(actor_id, project_id))
 
     def _remove_project_member(self, request: Request, project_id: str, account_id: str) -> None:
         self._projects.remove_member(self._account_id_of(request), project_id, account_id)

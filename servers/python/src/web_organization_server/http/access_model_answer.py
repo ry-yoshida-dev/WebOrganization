@@ -24,7 +24,7 @@ class AccessModelAnswer(BaseModel):
     owner_link_access: str
 
     @classmethod
-    def of(cls, model: AccessModel) -> Self:
+    def from_access_model(cls, model: AccessModel) -> Self:
         """Describe an access model, every capability of the organization included."""
         return cls(
             organization_capabilities=sorted(model.all_organization_capabilities),

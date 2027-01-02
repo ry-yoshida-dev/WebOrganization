@@ -17,7 +17,7 @@ class LinkAnswer(BaseModel):
     access: str
 
     @classmethod
-    def of(cls, link: TeamProjectLink, team_name: str, project_name: str) -> Self:
+    def from_link(cls, link: TeamProjectLink, team_name: str, project_name: str) -> Self:
         """Describe a link."""
         return cls(
             team_id=link.team_id,

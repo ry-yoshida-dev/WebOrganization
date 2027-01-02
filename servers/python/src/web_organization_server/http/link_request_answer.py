@@ -19,7 +19,7 @@ class LinkRequestAnswer(BaseModel):
     consented_sides: list[LinkSide]
 
     @classmethod
-    def of(cls, request: LinkRequest, team_name: str, project_name: str) -> Self:
+    def from_link_request(cls, request: LinkRequest, team_name: str, project_name: str) -> Self:
         """Describe a request."""
         return cls(
             team_id=request.team_id,

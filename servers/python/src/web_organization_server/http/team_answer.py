@@ -15,11 +15,11 @@ class TeamAnswer(BaseModel):
     role: str | None
 
     @classmethod
-    def of(cls, team: Team, role: str | None) -> Self:
+    def from_team(cls, team: Team, role: str | None) -> Self:
         """Describe a team."""
         return cls(team_id=team.team_id, name=team.name, role=role)
 
     @classmethod
-    def of_summary(cls, summary: TeamSummary) -> Self:
+    def from_summary(cls, summary: TeamSummary) -> Self:
         """Describe a team in a list."""
-        return cls.of(summary.team, summary.role)
+        return cls.from_team(summary.team, summary.role)
